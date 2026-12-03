@@ -45,6 +45,11 @@ const SILENT_WAV =
 
 let sharedAudio: HTMLAudioElement | null = null;
 let audioUnlocked = false;
+let stopAudio: (() => void) | null = null;
+
+export function stopPlayback(): void {
+  stopAudio?.();
+}
 
 function audioElement(): HTMLAudioElement | null {
   if (typeof Audio === "undefined") return null;
@@ -156,6 +161,12 @@ export function playBlob(blob: Blob, timeoutMs = 12000): Promise<void> {
       resolve();
     };
     const timer = window.setTimeout(finish, timeoutMs);
+    stopAudio = () => {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      finish();
+    };
     audio.onended = finish;
     audio.onerror = finish;
     audio.src = url;

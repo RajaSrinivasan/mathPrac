@@ -1,12 +1,23 @@
 import "./style.css";
 import { registerSW } from "virtual:pwa-register";
-import { GREETING, LEVEL_END_PAUSE_MS, PRAISE_PAUSE_MS, gentleLine, levelCompletePhrase, praiseLine } from "./copy";
+import {
+  GREETING,
+  LEVEL_END_PAUSE_MS,
+  PRAISE_PAUSE_MS,
+  finishLead,
+  finishTotalPhrase,
+  gentleLine,
+  levelCompletePhrase,
+  praiseLine,
+} from "./copy";
 import { foodById } from "./foods";
 import { houseIcon, micIcon, playIcon, speakerIcon, starIcon, stopIcon, upIcon } from "./icons";
 import { cleanupSpokenName, spokenName } from "./names";
 import { loadProfile, saveProfile, type Profile } from "./profile";
 import {
+  LEVEL_5_SOLVED,
   answerChoices,
+  courseFinished,
   dealProblem,
   initialDeal,
   sampleProblem,
@@ -23,6 +34,7 @@ import {
   recognitionSupported,
   silence,
   speak,
+  stopPlayback,
   unlockAudio,
   type ListenSession,
 } from "./voice";
@@ -47,7 +59,7 @@ const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw new Error("Missing #app");
 const app: HTMLElement = root;
 
-type Screen = "start" | "practice";
+type Screen = "start" | "practice" | "finish";
 type Feedback = "none" | "right" | "wrong";
 
 let screen: Screen = "start";
@@ -55,6 +67,18 @@ let profile: Profile = loadProfile();
 let nameBlob: Blob | null = null;
 let problem: Problem | null = null;
 let deal: DealState = initialDeal();
+let sessionStartLevel: Level = 1;
+let solvedTotal = 0;
+const solvedByLevel: Record<Level, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+
+function resetCounts(): void {
+  solvedTotal = 0;
+  solvedByLevel[1] = 0;
+  solvedByLevel[2] = 0;
+  solvedByLevel[3] = 0;
+  solvedByLevel[4] = 0;
+  solvedByLevel[5] = 0;
+}
 let streak = 0;
 let correctTotal = 0;
 let wrongCount = 0;
@@ -107,7 +131,18 @@ function playGreeting(): void {
 function render(): void {
   app.dataset.screen = screen;
   app.className = `app screen-${screen}${locked ? " locked" : ""}`;
-  app.innerHTML = screen === "start" ? renderStart() : renderPractice();
+  if (screen === "start") app.innerHTML = renderStart();
+  else if (screen === "finish") app.innerHTML = renderFinish();
+  else app.innerHTML = renderPractice();
+}
+
+function renderFinish(): string {
+  return `
+    <section class="finish">
+      <div class="finish-stars" aria-hidden="true">${starIcon}${starIcon}${starIcon}</div>
+      <p class="finish-count">${solvedTotal}</p>
+      <button type="button" class="play" data-act="again" aria-label="Play again">${playIcon}<span>Play again</span></button>
+    </section>`;
 }
 
 function renderStart(): string {
@@ -189,7 +224,13 @@ function renderPractice(): string {
     .join("");
   return `
     <header class="top">
-      <div class="streak" aria-label="${Math.min(streak, 3)} of 3 stars">${stars}</div>
+      <div class="streak-col">
+        <div class="streak" aria-label="${Math.min(streak, 3)} of 3 stars">${stars}</div>
+        <div class="tally" aria-label="${solvedTotal} solved, ${solvedByLevel[profile.level]} at this level">
+          <span class="tally-all">${starIcon}<b>${solvedTotal}</b></span>
+          <span class="tally-here">${solvedByLevel[profile.level]}</span>
+        </div>
+      </div>
       <div class="dots" aria-label="Level ${profile.level}">${dots}</div>
       <div class="top-actions">
         <button type="button" class="icon" data-act="replay" aria-label="Hear the question">${speakerIcon}</button>
@@ -293,13 +334,30 @@ async function congratulate(): Promise<void> {
   await delay(LEVEL_END_PAUSE_MS);
 }
 
+/** Finish screen: "Great job", the recording, a pause, confetti, then the total. */
+async function celebrateFinish(token: number): Promise<void> {
+  const total = solvedTotal;
+  const name = spokenName(profile.name);
+  const still = () => token === feedbackToken && screen === "finish";
+  await speak(finishLead(name, nameBlob !== null));
+  if (!still()) return;
+  if (nameBlob) await playBlob(nameBlob);
+  if (!still()) return;
+  await delay(LEVEL_END_PAUSE_MS);
+  if (!still()) return;
+  launchConfetti();
+  await speak(finishTotalPhrase(total));
+}
+
 function startPractice(): void {
   unlockAudio();
   profile = { ...profile, name: profile.name.trim().slice(0, 40) };
   saveProfile(profile);
+  sessionStartLevel = profile.level;
   streak = 0;
   correctTotal = 0;
   wrongCount = 0;
+  resetCounts();
   levelUpOffer = false;
   levelUpAnnounced = false;
   feedback = "none";
@@ -376,6 +434,19 @@ async function submitAnswer(value: number): Promise<void> {
   locked = true;
   streak += 1;
   correctTotal += 1;
+  solvedTotal += 1;
+  solvedByLevel[profile.level] += 1;
+  if (courseFinished(profile.level, solvedByLevel[profile.level])) {
+    screen = "finish";
+    feedback = "right";
+    render();
+    announce(`Great job. You solved ${solvedTotal} problems.`);
+    await celebrateFinish(token);
+    if (token !== feedbackToken) return;
+    locked = false;
+    if (screen === "finish") render();
+    return;
+  }
   const justFinished = streak === 3;
   const offer = streak >= 3 && profile.level < 5;
   const topped = justFinished && profile.level === 5;
@@ -545,8 +616,21 @@ app.addEventListener("click", (event) => {
     void goUp();
   } else if (act === "home") {
     goHome();
+  } else if (act === "again") {
+    playAgain();
   }
 });
+
+function playAgain(): void {
+  silence();
+  stopPlayback();
+  answerStop?.();
+  answerStop = null;
+  profile = { ...profile, level: sessionStartLevel };
+  saveProfile(profile);
+  feedbackToken += 1;
+  startPractice();
+}
 
 window.addEventListener("keydown", (event) => {
   if (screen !== "practice" || locked) return;
@@ -581,20 +665,21 @@ function boot(): void {
     problem = sampleProblem(sample);
     profile = { ...profile, level: problem.level };
     screen = "practice";
-  } else if (sample === "takeaway") {
-    problem = {
-      level: 1,
-      presentation: "pictures",
-      operator: "-",
-      operands: [5, 2],
-      answer: 3,
-      foodId: "apple",
-    };
-    profile = { ...profile, level: 1 };
-    screen = "practice";
+  } else if (sample === "finish") {
+    sessionStartLevel = 1;
+    profile = { ...profile, level: 5 };
+    resetCounts();
+    solvedByLevel[1] = 4;
+    solvedByLevel[2] = 4;
+    solvedByLevel[3] = 4;
+    solvedByLevel[4] = 4;
+    solvedByLevel[5] = LEVEL_5_SOLVED;
+    solvedTotal = 4 + 4 + 4 + 4 + LEVEL_5_SOLVED;
+    screen = "finish";
   }
   render();
   if (screen === "start") playGreeting();
+  else if (screen === "finish") void celebrateFinish(feedbackToken);
   else if (problem) void speak(speakableQuestion(problem));
   void loadNameRecording()
     .then((blob) => {

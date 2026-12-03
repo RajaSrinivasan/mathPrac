@@ -32,6 +32,13 @@ interface Target {
 
 const RECENT_LIMIT = 5;
 
+/** Correct answers at level 5 that end the whole session. */
+export const LEVEL_5_SOLVED = 12;
+
+export function courseFinished(level: Level, solvedAtLevel: number): boolean {
+  return level === 5 && solvedAtLevel >= LEVEL_5_SOLVED;
+}
+
 export function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -260,13 +267,13 @@ export function dealProblem(
     }
   }
 
-  if (!picked) {
+  if (!picked || (level === 1 && picked.operator !== "+")) {
     const fallback: Target = {
       answer: level === 4 ? 18 : level === 1 ? 8 : 10,
       operator: "+",
       zero: false,
     };
-    const operands = preferred(operandChoices(level, fallback))[0] ?? [2, 2];
+    const operands = preferred(operandChoices(level === 1 ? 1 : level, fallback))[0] ?? [4, 4];
     picked = { operator: "+", operands };
   }
 
