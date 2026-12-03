@@ -1,15 +1,17 @@
 import "./style.css";
 import { registerSW } from "virtual:pwa-register";
-import { GREETING, gentleLine, kudosPhrase, praiseLine } from "./copy";
+import { GREETING, gentleLine, levelCompletePhrase, praiseLine } from "./copy";
 import { foodById } from "./foods";
 import { houseIcon, micIcon, playIcon, speakerIcon, starIcon, stopIcon, upIcon } from "./icons";
 import { cleanupSpokenName, spokenName } from "./names";
 import { loadProfile, saveProfile, type Profile } from "./profile";
 import {
   answerChoices,
-  generateProblem,
+  dealProblem,
+  initialDeal,
   sampleProblem,
   speakableQuestion,
+  type DealState,
   type Level,
   type Problem,
 } from "./problems";
@@ -52,6 +54,7 @@ let screen: Screen = "start";
 let profile: Profile = loadProfile();
 let nameBlob: Blob | null = null;
 let problem: Problem | null = null;
+let deal: DealState = initialDeal();
 let streak = 0;
 let correctTotal = 0;
 let wrongCount = 0;
@@ -272,11 +275,23 @@ function launchConfetti(): void {
   window.setTimeout(() => layer.remove(), 1800);
 }
 
-async function kudos(full: boolean): Promise<void> {
-  const phrase = full ? kudosPhrase(spokenName(profile.name)) : praiseLine(correctTotal);
+function nextProblem(): Problem {
+  const dealt = dealProblem(profile.level, deal);
+  deal = dealt.state;
+  return dealt.problem;
+}
+
+async function praise(): Promise<void> {
+  const status = await speak(praiseLine(correctTotal));
+  if (status === "missing") await delay(550);
+}
+
+/** Level complete: "Great job!" and then the child's own recording of their name. */
+async function congratulate(): Promise<void> {
+  const phrase = levelCompletePhrase(spokenName(profile.name), nameBlob !== null);
   const status = await speak(phrase);
-  if (status === "missing") await delay(full ? 900 : 550);
-  if (full && nameBlob) await playBlob(nameBlob);
+  if (status === "missing") await delay(700);
+  if (nameBlob) await playBlob(nameBlob);
 }
 
 function startPractice(): void {
@@ -292,7 +307,8 @@ function startPractice(): void {
   locked = false;
   typedBuffer = "";
   screen = "practice";
-  problem = generateProblem(profile.level);
+  deal = initialDeal();
+  problem = nextProblem();
   render();
   announce(`Level ${profile.level}`);
   void speak(speakableQuestion(problem));
@@ -322,7 +338,7 @@ async function goUp(): Promise<void> {
   levelUpAnnounced = false;
   feedback = "none";
   typedBuffer = "";
-  problem = generateProblem(profile.level);
+  problem = nextProblem();
   render();
   announce("Next level");
   await speak("Bigger numbers!");
@@ -361,20 +377,21 @@ async function submitAnswer(value: number): Promise<void> {
   locked = true;
   streak += 1;
   correctTotal += 1;
-  const full = streak >= 3 || correctTotal % 2 === 0;
+  const justFinished = streak === 3;
   const offer = streak >= 3 && profile.level < 5;
-  const topped = streak >= 3 && profile.level === 5;
+  const topped = justFinished && profile.level === 5;
   if (offer) levelUpOffer = true;
   feedback = "right";
   render();
-  announce("Yes");
-  if (full) launchConfetti();
-  await kudos(full);
+  announce(justFinished ? "Great job" : "Yes");
+  if (justFinished || correctTotal % 2 === 0) launchConfetti();
+  if (justFinished) await congratulate();
+  else await praise();
   if (token !== feedbackToken) {
     locked = false;
     return;
   }
-  if (offer && !levelUpAnnounced) {
+  if (justFinished && offer && !levelUpAnnounced) {
     levelUpAnnounced = true;
     await speak("Tap the big star to go up.");
     if (token !== feedbackToken) {
@@ -382,12 +399,9 @@ async function submitAnswer(value: number): Promise<void> {
       return;
     }
   }
-  if (topped) {
-    await speak("You are a star.");
-    streak = 0;
-  }
+  if (topped) streak = 0;
   feedback = "none";
-  problem = generateProblem(profile.level);
+  problem = nextProblem();
   locked = false;
   render();
   if (problem) await speak(speakableQuestion(problem));

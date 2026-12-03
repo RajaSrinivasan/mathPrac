@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GREETING, kudosPhrase } from "../src/copy";
+import { GREETING, levelCompletePhrase } from "../src/copy";
 import { defaultProfile, parseProfile } from "../src/profile";
 
 describe("profile", () => {
@@ -30,8 +30,9 @@ describe("spoken copy", () => {
     expect(GREETING).toBe("Hello there. What is your name?");
   });
 
-  it("puts the child's name in kudos when we have one", () => {
-    expect(kudosPhrase("Mia")).toBe("Yes, Mia!");
-    expect(kudosPhrase(null)).toBe("Wonderful!");
+  it("saves the name recording for the end of a level", () => {
+    expect(levelCompletePhrase("Mia", true)).toBe("Great job!");
+    expect(levelCompletePhrase("Mia", false)).toBe("Great job, Mia!");
+    expect(levelCompletePhrase(null, false)).toBe("Great job!");
   });
 });

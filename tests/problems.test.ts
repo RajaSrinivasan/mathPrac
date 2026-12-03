@@ -2,18 +2,39 @@ import { describe, expect, it } from "vitest";
 import { foodById } from "../src/foods";
 import {
   answerChoices,
+  answerSpan,
+  dealProblem,
   generateProblem,
+  initialDeal,
   mulberry32,
   problemErrors,
+  problemKey,
   sampleProblem,
   speakableQuestion,
+  type DealState,
   type Level,
+  type Presentation,
   type Problem,
 } from "../src/problems";
 
-function batch(level: Level, count: number, seed: number, presentation?: "numbers" | "pictures"): Problem[] {
+function sequence(level: Level, count: number, seed: number, start: Presentation = "numbers"): Problem[] {
   const rng = mulberry32(seed);
-  return Array.from({ length: count }, () => generateProblem(level, rng, presentation));
+  let state = initialDeal(start);
+  const problems: Problem[] = [];
+  for (let index = 0; index < count; index++) {
+    const dealt = dealProblem(level, state, rng);
+    problems.push(dealt.problem);
+    state = dealt.state;
+  }
+  return problems;
+}
+
+function batch(level: Level, count: number, seed: number, presentation?: "numbers" | "pictures"): Problem[] {
+  if (presentation) {
+    const rng = mulberry32(seed);
+    return Array.from({ length: count }, () => generateProblem(level, rng, presentation));
+  }
+  return sequence(level, count, seed);
 }
 
 describe("problem generator", () => {
@@ -31,15 +52,14 @@ describe("problem generator", () => {
     }
   });
 
-  it("level 1 mixes addition and subtraction and stays positive", () => {
-    const problems = batch(1, 200, 11);
-    const adds = problems.filter((problem) => problem.operator === "+");
-    const subs = problems.filter((problem) => problem.operator === "-");
-    expect(adds.length).toBeGreaterThan(40);
-    expect(subs.length).toBeGreaterThan(40);
+  it("level 1 is addition only with numbers 1 to 5", () => {
+    const problems = sequence(1, 200, 11);
+    expect(problems.every((problem) => problem.operator === "+")).toBe(true);
     for (const problem of problems) {
+      expect(problem.operands).toHaveLength(2);
       expect(problem.operands.every((value) => value >= 1 && value <= 5)).toBe(true);
-      expect(problem.answer).toBeGreaterThanOrEqual(1);
+      expect(problem.answer).toBe(problem.operands[0] + problem.operands[1]);
+      expect(problem.answer).toBeGreaterThanOrEqual(2);
     }
   });
 
@@ -90,10 +110,59 @@ describe("problem generator", () => {
     expect(numbers.every((problem) => problem.presentation === "numbers")).toBe(true);
   });
 
-  it("uses both presentations when one is not requested", () => {
-    const problems = batch(1, 40, 99);
-    expect(problems.some((problem) => problem.presentation === "pictures")).toBe(true);
-    expect(problems.some((problem) => problem.presentation === "numbers")).toBe(true);
+  it("alternates pictures and numerals, including across a level change", () => {
+    const rng = mulberry32(99);
+    let state: DealState = initialDeal("pictures");
+    const seen: Presentation[] = [];
+    for (const level of [1, 1, 1, 2, 2, 5] as const) {
+      const dealt = dealProblem(level, state, rng);
+      seen.push(dealt.problem.presentation);
+      state = dealt.state;
+    }
+    expect(seen).toEqual(["pictures", "numbers", "pictures", "numbers", "pictures", "numbers"]);
+  });
+
+  it("keeps 1s rare, covers the answer range, and does not repeat an answer", () => {
+    for (const level of [1, 2, 3, 4, 5] as const) {
+      const problems = sequence(level, 300, 70 + level);
+      const operands = problems.flatMap((problem) => problem.operands);
+      const ones = operands.filter((value) => value === 1).length / operands.length;
+      expect(ones, `level ${level} ones`).toBeLessThan(0.1);
+
+      const span = answerSpan(level);
+      const answers = new Set(problems.map((problem) => problem.answer));
+      for (let answer = span.min; answer <= span.max; answer++) {
+        expect(answers.has(answer), `level ${level} missing ${answer}`).toBe(true);
+      }
+      for (let index = 1; index < problems.length; index++) {
+        expect(problems[index]?.answer, `level ${level} repeat at ${index}`).not.toBe(problems[index - 1]?.answer);
+      }
+
+      const small = problems.filter((problem) => problem.answer === 1 || problem.answer === 2).length / problems.length;
+      expect(small, `level ${level} small answers`).toBeLessThan(0.12);
+
+      for (let index = 0; index < problems.length; index++) {
+        const key = problemKey(problems[index]?.operator ?? "+", problems[index]?.operands ?? []);
+        const window = problems.slice(Math.max(0, index - 5), index);
+        const repeated = window.some((problem) => problemKey(problem.operator, problem.operands) === key);
+        expect(repeated, `level ${level} repeated problem at ${index}`).toBe(false);
+      }
+    }
+  });
+
+  it("uses the top of the range often, and levels 2 to 5 lean high", () => {
+    const level1 = sequence(1, 300, 15);
+    const fives = level1.flatMap((problem) => problem.operands).filter((value) => value === 5).length;
+    expect(fives / (level1.length * 2)).toBeGreaterThan(0.15);
+
+    for (const level of [2, 3, 4, 5] as const) {
+      const problems = sequence(level, 300, 40 + level);
+      const operands = problems.flatMap((problem) => problem.operands);
+      const mean = operands.reduce((sum, value) => sum + value, 0) / operands.length;
+      expect(mean, `level ${level} mean`).toBeGreaterThanOrEqual(6);
+      const top = level === 2 || level === 3 || level === 5 ? 10 : 10;
+      expect(operands.filter((value) => value === top).length, `level ${level} top`).toBeGreaterThan(20);
+    }
   });
 
   it("rejects problems that break a level", () => {
@@ -210,11 +279,11 @@ describe("problem generator", () => {
 
   it("speaks number questions and picture questions", () => {
     const numbers = sampleProblem("numbers");
-    expect(speakableQuestion(numbers)).toBe("What is two plus one?");
+    expect(speakableQuestion(numbers)).toBe("What is five plus four?");
     expect(problemErrors(numbers)).toEqual([]);
 
     const pictures = sampleProblem("pictures");
-    expect(speakableQuestion(pictures)).toBe("What is three apples plus two apples?");
+    expect(speakableQuestion(pictures)).toBe("What is five apples plus three apples?");
     expect(problemErrors(pictures)).toEqual([]);
 
     expect(
