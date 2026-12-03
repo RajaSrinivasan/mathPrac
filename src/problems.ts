@@ -15,6 +15,22 @@ export interface Problem {
   foodId: string;
 }
 
+/** Session memory so a run can vary answers and alternate pictures with numerals. */
+export interface DealState {
+  presentation: Presentation;
+  lastAnswer: number | null;
+  recentKeys: string[];
+  bags: Target[][];
+}
+
+interface Target {
+  answer: number;
+  /** Prefer a sum that includes a zero, so level 4 still shows zero next to bigger numbers. */
+  zero: boolean;
+}
+
+const RECENT_LIMIT = 5;
+
 export function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -25,45 +41,27 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-function intInRange(rng: () => number, min: number, max: number): number {
-  const span = max - min + 1;
-  const value = min + Math.floor(rng() * span);
-  return Math.min(max, Math.max(min, value));
+export function initialDeal(presentation: Presentation = "pictures"): DealState {
+  return {
+    presentation,
+    lastAnswer: null,
+    recentKeys: [],
+    bags: [[], [], [], [], [], []],
+  };
 }
 
-function expectedAnswer(operator: Operator, operands: number[]): number {
-  if (operator === "+") return operands.reduce((sum, value) => sum + value, 0);
-  return operands[0] - operands[1];
-}
-
-function makeOperands(level: Level, rng: () => number): { operator: Operator; operands: number[] } {
+export function answerSpan(level: Level): { min: number; max: number } {
   switch (level) {
-    case 1: {
-      const operator: Operator = rng() < 0.5 ? "+" : "-";
-      if (operator === "+") {
-        return { operator, operands: [intInRange(rng, 1, 5), intInRange(rng, 1, 5)] };
-      }
-      const minuend = intInRange(rng, 2, 5);
-      const subtrahend = intInRange(rng, 1, minuend - 1);
-      return { operator, operands: [minuend, subtrahend] };
-    }
+    case 1:
+      return { min: 2, max: 10 };
     case 2:
-      return { operator: "+", operands: [intInRange(rng, 1, 10), intInRange(rng, 1, 10)] };
-    case 3: {
-      const minuend = intInRange(rng, 2, 10);
-      const subtrahend = intInRange(rng, 1, minuend - 1);
-      return { operator: "-", operands: [minuend, subtrahend] };
-    }
+      return { min: 2, max: 20 };
+    case 3:
+      return { min: 1, max: 9 };
     case 4:
-      return {
-        operator: "+",
-        operands: [intInRange(rng, 0, 10), intInRange(rng, 0, 10), intInRange(rng, 0, 10)],
-      };
-    case 5: {
-      const minuend = intInRange(rng, 1, 10);
-      const subtrahend = intInRange(rng, 1, minuend);
-      return { operator: "-", operands: [minuend, subtrahend] };
-    }
+      return { min: 0, max: 30 };
+    case 5:
+      return { min: 0, max: 9 };
     default: {
       const never: never = level;
       return never;
@@ -71,22 +69,224 @@ function makeOperands(level: Level, rng: () => number): { operator: Operator; op
   }
 }
 
+function shuffle<T>(items: readonly T[], rng: () => number): T[] {
+  const copy = items.slice();
+  for (let index = copy.length - 1; index > 0; index--) {
+    const swapIndex = Math.floor(rng() * (index + 1));
+    const current = copy[index] as T;
+    copy[index] = copy[swapIndex] as T;
+    copy[swapIndex] = current;
+  }
+  return copy;
+}
+
+function pushCopies(bag: Target[], answer: number, copies: number, zero = false): void {
+  for (let index = 0; index < copies; index++) bag.push({ answer, zero });
+}
+
+/** Every legal answer appears. Small answers get one copy; larger answers get several. */
+function bagFor(level: Level): Target[] {
+  const bag: Target[] = [];
+  switch (level) {
+    case 1:
+      for (let answer = 2; answer <= 10; answer++) pushCopies(bag, answer, answer <= 3 ? 1 : answer <= 5 ? 3 : 4);
+      break;
+    case 2:
+      for (let answer = 2; answer <= 20; answer++) {
+        const copies = answer <= 6 ? 1 : answer <= 11 ? 2 : answer <= 16 ? 4 : 5;
+        pushCopies(bag, answer, copies);
+      }
+      break;
+    case 3:
+      pushCopies(bag, 1, 1);
+      pushCopies(bag, 2, 1);
+      pushCopies(bag, 3, 3);
+      pushCopies(bag, 4, 4);
+      pushCopies(bag, 5, 4);
+      pushCopies(bag, 6, 3);
+      pushCopies(bag, 7, 2);
+      pushCopies(bag, 8, 2);
+      pushCopies(bag, 9, 1);
+      break;
+    case 4:
+      pushCopies(bag, 0, 2);
+      pushCopies(bag, 1, 1);
+      pushCopies(bag, 2, 1);
+      for (let answer = 3; answer <= 14; answer++) pushCopies(bag, answer, 1);
+      for (let answer = 15; answer <= 20; answer++) pushCopies(bag, answer, 3);
+      for (let answer = 21; answer <= 30; answer++) pushCopies(bag, answer, 4);
+      for (const answer of [16, 18, 18, 20, 20]) pushCopies(bag, answer, 1, true);
+      break;
+    case 5:
+      pushCopies(bag, 0, 4);
+      pushCopies(bag, 1, 1);
+      pushCopies(bag, 2, 1);
+      pushCopies(bag, 3, 3);
+      pushCopies(bag, 4, 4);
+      pushCopies(bag, 5, 3);
+      pushCopies(bag, 6, 2);
+      pushCopies(bag, 7, 2);
+      pushCopies(bag, 8, 1);
+      pushCopies(bag, 9, 1);
+      break;
+    default: {
+      const never: never = level;
+      return never;
+    }
+  }
+  return bag;
+}
+
+function additionPairs(sum: number, low: number, high: number): number[][] {
+  const pairs: number[][] = [];
+  for (let left = low; left <= high; left++) {
+    const right = sum - left;
+    if (right >= low && right <= high) pairs.push([left, right]);
+  }
+  return pairs;
+}
+
+function subtractionPairs(difference: number): number[][] {
+  const pairs: number[][] = [];
+  for (let subtrahend = 1; subtrahend <= 10; subtrahend++) {
+    const minuend = subtrahend + difference;
+    if (minuend >= 1 && minuend <= 10) pairs.push([minuend, subtrahend]);
+  }
+  return pairs;
+}
+
+function tripleSums(sum: number, wantZero: boolean): number[][] {
+  const triples: number[][] = [];
+  for (let first = 0; first <= 10; first++) {
+    for (let second = 0; second <= 10; second++) {
+      const third = sum - first - second;
+      if (third < 0 || third > 10) continue;
+      const values = [first, second, third];
+      if (wantZero && !values.includes(0)) continue;
+      triples.push(values);
+    }
+  }
+  return triples;
+}
+
+function operandChoices(level: Level, target: Target): number[][] {
+  switch (level) {
+    case 1:
+      return additionPairs(target.answer, 1, 5);
+    case 2:
+      return additionPairs(target.answer, 1, 10);
+    case 3:
+    case 5:
+      return subtractionPairs(target.answer);
+    case 4:
+      return tripleSums(target.answer, target.zero);
+    default: {
+      const never: never = level;
+      return never;
+    }
+  }
+}
+
+/** Keep the splits whose numbers sit nearest the top of the range. */
+function preferred(choices: number[][]): number[][] {
+  if (choices.length === 0) return [];
+  const score = (values: number[]) => {
+    const ones = values.filter((value) => value === 1).length;
+    const tiny = values.filter((value) => value === 1 || value === 2).length;
+    const high = values.filter((value) => value >= 6).length;
+    const floor = Math.min(...values);
+    return high * 50 + floor * 8 - ones * 40 - tiny * 12;
+  };
+  const best = Math.max(...choices.map(score));
+  const top = choices.filter((values) => score(values) >= best - 8);
+  return top.length > 0 ? top : choices;
+}
+
+function operatorFor(level: Level): Operator {
+  return level === 3 || level === 5 ? "-" : "+";
+}
+
+export function problemKey(operator: Operator, operands: number[]): string {
+  const ordered = operator === "+" ? [...operands].sort((left, right) => left - right) : operands;
+  return `${operator}:${ordered.join(",")}`;
+}
+
+function expectedAnswer(operator: Operator, operands: number[]): number {
+  if (operator === "+") return operands.reduce((sum, value) => sum + value, 0);
+  return operands[0] - operands[1];
+}
+
+export function dealProblem(
+  level: Level,
+  state: DealState,
+  rng: () => number = Math.random,
+): { problem: Problem; state: DealState } {
+  const bags = state.bags.map((bag) => bag.slice());
+  let bag = bags[level] ?? [];
+  const operator = operatorFor(level);
+  const skipped: Target[] = [];
+  let picked: { answer: number; operands: number[] } | null = null;
+
+  const refill = () => {
+    bag = shuffle(bagFor(level), rng);
+  };
+
+  if (bag.length === 0) refill();
+
+  for (let guard = 0; guard < 100 && !picked; guard++) {
+    const index = bag.findIndex((target) => target.answer !== state.lastAnswer);
+    if (index < 0) {
+      bag = shuffle(bagFor(level), rng).concat(skipped.splice(0));
+      continue;
+    }
+    const target = bag[index] as Target;
+    bag = bag.slice(0, index).concat(bag.slice(index + 1));
+    const options = shuffle(preferred(operandChoices(level, target)), rng);
+    const fresh = options.find((operands) => !state.recentKeys.includes(problemKey(operator, operands)));
+    if (fresh) {
+      picked = { answer: target.answer, operands: fresh };
+    } else if (options.length > 0 && guard > 70) {
+      picked = { answer: target.answer, operands: options[0] as number[] };
+    } else if (options.length > 0) {
+      skipped.push(target);
+    }
+  }
+
+  if (!picked) {
+    const fallbackAnswer = level === 4 ? 18 : level === 1 ? 8 : 10;
+    const operands = preferred(operandChoices(level, { answer: fallbackAnswer, zero: false }))[0] ?? [2, 2];
+    picked = { answer: expectedAnswer(operator, operands), operands };
+  }
+
+  bag = bag.concat(skipped);
+  bags[level] = bag;
+  const food = FOODS[Math.floor(rng() * FOODS.length)] ?? FOODS[0];
+  const answer = expectedAnswer(operator, picked.operands);
+  const problem: Problem = {
+    level,
+    presentation: state.presentation,
+    operator,
+    operands: picked.operands,
+    answer,
+    foodId: food.id,
+  };
+  return {
+    problem,
+    state: {
+      presentation: state.presentation === "pictures" ? "numbers" : "pictures",
+      lastAnswer: answer,
+      recentKeys: [...state.recentKeys, problemKey(operator, picked.operands)].slice(-RECENT_LIMIT),
+      bags,
+    },
+  };
+}
+
 export function generateProblem(
   level: Level,
   rng: () => number = Math.random,
   presentation?: Presentation,
 ): Problem {
-  const chosen = presentation ?? (rng() < 0.5 ? "pictures" : "numbers");
-  const food = FOODS[Math.floor(rng() * FOODS.length)] ?? FOODS[0];
-  const { operator, operands } = makeOperands(level, rng);
-  return {
-    level,
-    presentation: chosen,
-    operator,
-    operands,
-    answer: expectedAnswer(operator, operands),
-    foodId: food.id,
-  };
+  return dealProblem(level, initialDeal(presentation ?? "numbers"), rng).problem;
 }
 
 /** Buttons a child can tap for this level, including wrong choices around the real answers. */
@@ -105,20 +305,15 @@ export function problemErrors(problem: Problem): string[] {
   if (operands.some((value) => !Number.isInteger(value))) errors.push("operand");
   if (operator !== "+" && operator !== "-") errors.push("operator");
 
-  const expected =
-    operator === "+"
-      ? operands.reduce((sum, value) => sum + value, 0)
-      : operands.length === 2
-        ? operands[0] - operands[1]
-        : Number.NaN;
+  const expected = expectedAnswer(operator, operands);
   if (answer !== expected) errors.push("answer");
 
   switch (level) {
     case 1:
       if (operands.length !== 2) errors.push("L1 count");
-      if (operator !== "+" && operator !== "-") errors.push("L1 op");
+      if (operator !== "+") errors.push("L1 op");
       if (operands.some((value) => value < 1 || value > 5)) errors.push("L1 range");
-      if (answer < 1) errors.push("L1 non-positive");
+      if (answer < 2) errors.push("L1 non-positive");
       break;
     case 2:
       if (operands.length !== 2) errors.push("L2 count");
@@ -187,8 +382,8 @@ export function sampleProblem(kind: "numbers" | "pictures"): Problem {
       level: 1,
       presentation: "numbers",
       operator: "+",
-      operands: [2, 1],
-      answer: 3,
+      operands: [5, 4],
+      answer: 9,
       foodId: "apple",
     };
   }
@@ -196,8 +391,8 @@ export function sampleProblem(kind: "numbers" | "pictures"): Problem {
     level: 1,
     presentation: "pictures",
     operator: "+",
-    operands: [3, 2],
-    answer: 5,
+    operands: [5, 3],
+    answer: 8,
     foodId: "apple",
   };
 }
