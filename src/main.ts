@@ -13,7 +13,7 @@ import {
 import { foodById } from "./foods";
 import { houseIcon, micIcon, playIcon, speakerIcon, starIcon, stopIcon, upIcon } from "./icons";
 import { cleanupSpokenName, spokenName } from "./names";
-import { loadProfile, saveProfile, type Profile } from "./profile";
+import { loadProfile, saveProfile, showKeyboardAnswer, type Profile } from "./profile";
 import {
   LEVEL_5_SOLVED,
   answerChoices,
@@ -98,6 +98,7 @@ let stopRecording = false;
 let listening = false;
 let micError = "";
 let greetingStarted = false;
+let canResume = false;
 let feedbackToken = 0;
 let typedBuffer = "";
 let typeTimer = 0;
@@ -173,8 +174,18 @@ function refreshVoiceSelect(): void {
   if (keep) select.value = keep;
 }
 
+function focusAnswerBox(): void {
+  if (!problem || screen !== "practice") return;
+  if (!showKeyboardAnswer(profile.keyboardAnswers, problem.level)) return;
+  document.querySelector<HTMLInputElement>("#answer-box")?.focus({ preventScroll: true });
+}
+
 function sayQuestion(current: Problem): Promise<SpeakStatus> {
-  return speakPhrases(questionPhrases(current), "question");
+  document.querySelector<HTMLInputElement>("#answer-box")?.blur();
+  return speakPhrases(questionPhrases(current), "question").then((status) => {
+    if (problem === current && screen === "practice" && feedback !== "wrong") focusAnswerBox();
+    return status;
+  });
 }
 
 function render(): void {
@@ -224,7 +235,11 @@ function renderStart(): string {
           ${hearName}
           <button type="button" class="icon" data-act="replay-hello" aria-label="Hear the question">${speakerIcon}</button>
         </div>
-        <button type="submit" form="grownup" class="play" aria-label="Play">${playIcon}<span>Play</span></button>
+        ${
+          canResume
+            ? `<button type="button" class="play" data-act="resume" aria-label="Back to the game">${playIcon}<span>Back</span></button>`
+            : `<button type="submit" form="grownup" class="play" aria-label="Play">${playIcon}<span>Play</span></button>`
+        }
       </section>
       <form class="grownup" id="grownup">
         <p class="grownup-label">Grown-ups</p>
@@ -252,6 +267,11 @@ function renderStart(): string {
           </div>
           <p class="parent-note">For the most natural voice on iPad: Settings &gt; Accessibility &gt; Spoken Content &gt; Voices &gt; English, download an Enhanced or Premium voice (e.g. Ava or Zoe), then pick it here.</p>
         </div>
+        <label class="switch">
+          <input id="keyboard-answers" type="checkbox" ${profile.keyboardAnswers ? "checked" : ""} />
+          <span>Keyboard answer box (levels 3–5)</span>
+        </label>
+        ${canResume ? `<button type="submit" class="new-game">New game</button>` : ""}
         ${note}
       </form>
     </div>`;
@@ -273,12 +293,21 @@ function renderPractice(): string {
   const up = levelUpOffer
     ? `<button type="button" class="level-up" data-act="level-up" aria-label="Next level">${starIcon}${upIcon}</button>`
     : "";
-  const buttons = choices
-    .map(
-      (value) =>
-        `<button type="button" class="num-btn tone-${value % 10}" data-act="answer" data-value="${value}" aria-label="${value}">${value}</button>`,
-    )
-    .join("");
+  const useKeyboard = showKeyboardAnswer(profile.keyboardAnswers, problem.level);
+  const buttons = useKeyboard
+    ? ""
+    : choices
+        .map(
+          (value) =>
+            `<button type="button" class="num-btn tone-${value % 10}" data-act="answer" data-value="${value}" aria-label="${value}">${value}</button>`,
+        )
+        .join("");
+  const typed = useKeyboard
+    ? `<form class="typed" id="typed-answer">
+        <input id="answer-box" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Type the answer" />
+        <button type="submit" class="check" aria-label="Check">Check</button>
+      </form>`
+    : "";
   return `
     <header class="top">
       <div class="streak-col">
@@ -301,7 +330,9 @@ function renderPractice(): string {
       </div>
       <div class="dock">
         ${up}
-        <div class="pad ${padClass}" role="group" aria-label="Answer">${buttons}${mic}</div>
+        ${typed}
+        ${useKeyboard ? "" : `<div class="pad ${padClass}" role="group" aria-label="Answer">${buttons}${mic}</div>`}
+        ${useKeyboard && mic ? `<div class="typed-mic">${mic}</div>` : ""}
       </div>
     </div>`;
 }
@@ -420,6 +451,7 @@ function startPractice(): void {
   feedback = "none";
   locked = false;
   typedBuffer = "";
+  canResume = false;
   screen = "practice";
   deal = initialDeal();
   problem = nextProblem();
@@ -435,10 +467,19 @@ function goHome(): void {
   stopRecording = true;
   locked = false;
   feedback = "none";
+  canResume = screen === "practice" && problem !== null;
   typedBuffer = "";
   screen = "start";
   silence();
   render();
+}
+
+function resumePractice(): void {
+  if (!problem) return;
+  canResume = false;
+  screen = "practice";
+  render();
+  void sayQuestion(problem);
 }
 
 async function goUp(): Promise<void> {
@@ -484,6 +525,7 @@ async function submitAnswer(value: number): Promise<void> {
     if (feedback === "wrong") {
       feedback = "none";
       render();
+      focusAnswerBox();
     }
     return;
   }
@@ -620,19 +662,44 @@ app.addEventListener("pointerdown", () => {
 
 app.addEventListener("submit", (event) => {
   event.preventDefault();
-  if (screen === "start") startPractice();
+  const form = event.target;
+  if (form instanceof HTMLFormElement && form.id === "typed-answer") {
+    submitTypedBox();
+    return;
+  }
+  if (screen !== "start") return;
+  const submitter = event.submitter;
+  if (canResume && !(submitter instanceof HTMLButtonElement && submitter.classList.contains("new-game"))) return;
+  startPractice();
 });
+
+function submitTypedBox(): void {
+  const box = document.querySelector<HTMLInputElement>("#answer-box");
+  if (!box) return;
+  const digits = box.value.replace(/\D/g, "");
+  box.value = "";
+  if (!digits) return;
+  void submitAnswer(Number(digits));
+}
 
 app.addEventListener("change", (event) => {
   const target = event.target;
   if (target instanceof HTMLSelectElement && target.id === "voice-pick" && target.value) {
     saveVoiceUri(target.value);
+  } else if (target instanceof HTMLInputElement && target.id === "keyboard-answers") {
+    profile = { ...profile, keyboardAnswers: target.checked };
+    saveProfile(profile);
   }
 });
 
 app.addEventListener("input", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
+  if (target.id === "answer-box") {
+    const clean = target.value.replace(/\D/g, "").slice(0, 2);
+    if (clean !== target.value) target.value = clean;
+    return;
+  }
   if (target.id === "child-name") {
     profile = { ...profile, name: target.value.slice(0, 40) };
     saveProfile(profile);
@@ -682,6 +749,10 @@ app.addEventListener("click", (event) => {
     void speak("Hi! Let's count together.", "praise");
   } else if (act === "home") {
     goHome();
+  } else if (act === "resume") {
+    resumePractice();
+  } else if (act === "check") {
+    submitTypedBox();
   } else if (act === "again") {
     playAgain();
   }
@@ -701,6 +772,7 @@ function playAgain(): void {
 window.addEventListener("keydown", (event) => {
   if (screen !== "practice" || locked) return;
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.id === "answer-box") return;
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
   if (/^\d$/.test(event.key)) {
     typedBuffer = (typedBuffer + event.key).slice(0, 2);
@@ -755,5 +827,19 @@ function boot(): void {
     .catch(() => {});
 }
 
+function watchViewport(): void {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  const apply = () => {
+    const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+    document.documentElement.style.setProperty("--vvh", `${Math.round(viewport.height)}px`);
+    document.documentElement.classList.toggle("keyboard-open", inset > 80);
+  };
+  viewport.addEventListener("resize", apply);
+  viewport.addEventListener("scroll", apply);
+  apply();
+}
+
+watchViewport();
 watchVoices(() => refreshVoiceSelect());
 boot();

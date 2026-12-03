@@ -249,6 +249,66 @@ h1 {
   padding: 0 10px;
 }
 .voice-row .step { padding: 0 16px; font-size: 1rem; }
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  font-weight: 750;
+}
+.switch input { width: 1.25rem; height: 1.25rem; accent-color: var(--coral); }
+.new-game {
+  min-height: 48px;
+  border-radius: 16px;
+  border: 2px solid var(--line);
+  background: white;
+  font-weight: 750;
+}
+.typed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.typed input {
+  width: 100%;
+  min-height: 76px;
+  border-radius: 20px;
+  border: 3px solid var(--line);
+  background: white;
+  font-size: 2.2rem;
+  font-weight: 850;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.check {
+  min-width: 132px;
+  min-height: 76px;
+  border: none;
+  border-radius: 20px;
+  background: var(--leaf);
+  color: white;
+  font-size: 1.35rem;
+  font-weight: 800;
+  box-shadow: 0 6px 0 var(--leaf-deep);
+}
+.typed-mic { display: flex; justify-content: center; }
+html.keyboard-open .app.screen-practice {
+  height: var(--vvh, 100dvh);
+  max-height: var(--vvh, 100dvh);
+}
+html.keyboard-open .app.screen-practice .dock {
+  max-height: none;
+  flex: 0 0 auto;
+}
+html.keyboard-open .app.screen-practice .equation.numbers .num {
+  font-size: clamp(40px, 16cqmin, 84px);
+}
+html.keyboard-open .app.screen-practice .plate,
+html.keyboard-open .app.screen-practice .equation.count-3 .plate,
+html.keyboard-open .app.screen-practice .equation.takeaway .plate {
+  width: min(132px, 24cqmin);
+  height: min(132px, 24cqmin);
+}
 .level-btn {
   min-height: 68px;
   border-radius: 16px;
