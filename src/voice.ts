@@ -1,4 +1,5 @@
 import { parseSpokenNumber } from "./numbers";
+import { pickVoice, rankVoices, splitForSpeech, VOICE_STORAGE_KEY, type VoiceChoice } from "./voices";
 
 interface HeardEvent {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -20,6 +21,15 @@ type RecInstance = {
 type RecCtor = new () => RecInstance;
 
 export type SpeakStatus = "ok" | "blocked" | "missing";
+export type SpeakTone = "question" | "praise" | "gentle";
+
+const PROSODY: Record<SpeakTone, { rate: number; pitch: number }> = {
+  question: { rate: 0.88, pitch: 1.12 },
+  gentle: { rate: 0.86, pitch: 1.1 },
+  praise: { rate: 0.9, pitch: 1.14 },
+};
+
+const PHRASE_PAUSE_MS = 320;
 
 interface SpeechHost {
   SpeechRecognition?: RecCtor;
@@ -79,7 +89,65 @@ export function unlockAudio(): void {
 let utterance: SpeechSynthesisUtterance | null = null;
 let finishCurrent: (() => void) | null = null;
 
+let speakGen = 0;
+let praiseTurns = 0;
+
+export function loadSavedVoiceUri(): string | null {
+  try {
+    return localStorage.getItem(VOICE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveVoiceUri(uri: string): void {
+  try {
+    if (uri) localStorage.setItem(VOICE_STORAGE_KEY, uri);
+  } catch {
+    /* private mode */
+  }
+}
+
+function listedVoices(): VoiceChoice[] {
+  if (!speechSupported()) return [];
+  return speechSynthesis.getVoices().map((voice) => ({
+    name: voice.name,
+    lang: voice.lang,
+    voiceURI: voice.voiceURI,
+  }));
+}
+
+export function englishVoiceChoices(): VoiceChoice[] {
+  return rankVoices(listedVoices());
+}
+
+export function selectedVoiceUri(): string | null {
+  return pickVoice(listedVoices(), loadSavedVoiceUri())?.voiceURI ?? null;
+}
+
+function chosenVoice(): SpeechSynthesisVoice | null {
+  if (!speechSupported()) return null;
+  const voices = speechSynthesis.getVoices();
+  const choices = voices.map((voice) => ({ name: voice.name, lang: voice.lang, voiceURI: voice.voiceURI }));
+  const saved = loadSavedVoiceUri();
+  const picked = pickVoice(choices, saved);
+  if (!picked) return null;
+  if (picked.voiceURI !== saved) saveVoiceUri(picked.voiceURI);
+  return voices.find((voice) => voice.voiceURI === picked.voiceURI) ?? null;
+}
+
+export function watchVoices(onChange: () => void): void {
+  if (!speechSupported()) return;
+  const refresh = () => {
+    chosenVoice();
+    onChange();
+  };
+  refresh();
+  speechSynthesis.addEventListener("voiceschanged", refresh);
+}
+
 export function silence(): void {
+  speakGen += 1;
   finishCurrent?.();
   finishCurrent = null;
   try {
@@ -99,8 +167,17 @@ if (typeof window !== "undefined" && speechSupported()) {
   }, 5000);
 }
 
-export function speak(text: string): Promise<SpeakStatus> {
+function prosody(tone: SpeakTone): { rate: number; pitch: number } {
+  const base = PROSODY[tone];
+  if (tone !== "praise") return base;
+  const pitch = Math.min(1.15, base.pitch + (praiseTurns % 2) * 0.01);
+  praiseTurns += 1;
+  return { rate: base.rate, pitch };
+}
+
+function speakOne(text: string, tone: SpeakTone): Promise<SpeakStatus> {
   if (!speechSupported()) return Promise.resolve("missing");
+  if (!text.trim()) return Promise.resolve("ok");
   finishCurrent?.();
   finishCurrent = null;
   return new Promise((resolve) => {
@@ -113,10 +190,13 @@ export function speak(text: string): Promise<SpeakStatus> {
     };
     const done = () => finish("ok");
     finishCurrent = done;
+    const tune = prosody(tone);
     const next = new SpeechSynthesisUtterance(text);
     next.lang = "en-US";
-    next.rate = 0.92;
-    next.pitch = 1.05;
+    next.rate = tune.rate;
+    next.pitch = tune.pitch;
+    const voice = chosenVoice();
+    if (voice) next.voice = voice;
     next.onend = () => finish("ok");
     next.onerror = (event) => {
       const reason = (event as SpeechSynthesisErrorEvent).error;
@@ -142,9 +222,33 @@ export function speak(text: string): Promise<SpeakStatus> {
     } catch {
       finish("missing");
     }
-    // Resolve on the utterance end event. The timer only unsticks a browser that never fires it.
+    // Prefer the utterance end event. This only unsticks a browser that never fires it.
     window.setTimeout(() => finish("ok"), 10000);
   });
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+/** Speak one or more phrases. A new call cancels whatever is still playing. */
+export function speakPhrases(phrases: readonly string[], tone: SpeakTone = "question"): Promise<SpeakStatus> {
+  const gen = ++speakGen;
+  const lines = phrases.flatMap((phrase) => splitForSpeech(phrase));
+  return (async () => {
+    let status: SpeakStatus = "ok";
+    for (let index = 0; index < lines.length; index++) {
+      if (gen !== speakGen) return status;
+      status = await speakOne(lines[index] ?? "", tone);
+      if (gen !== speakGen || status !== "ok") return status;
+      if (index < lines.length - 1) await pause(PHRASE_PAUSE_MS);
+    }
+    return status;
+  })();
+}
+
+export function speak(text: string, tone: SpeakTone = "question"): Promise<SpeakStatus> {
+  return speakPhrases([text], tone);
 }
 
 export function playBlob(blob: Blob, timeoutMs = 12000): Promise<void> {

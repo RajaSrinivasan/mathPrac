@@ -238,6 +238,17 @@ h1 {
 .age-row input { text-align: center; }
 
 .level-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.voice-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.voice-row select {
+  min-height: 56px;
+  width: 100%;
+  border-radius: 16px;
+  border: 2px solid var(--line);
+  background: white;
+  font-size: 1rem;
+  padding: 0 10px;
+}
+.voice-row .step { padding: 0 16px; font-size: 1rem; }
 .level-btn {
   min-height: 68px;
   border-radius: 16px;

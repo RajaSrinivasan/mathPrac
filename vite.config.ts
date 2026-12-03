@@ -41,7 +41,7 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
-        cacheId: "mathprac-v4",
+        cacheId: "mathprac-v5",
       },
     }),
   ],

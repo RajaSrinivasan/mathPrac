@@ -380,27 +380,34 @@ function capitalize(text: string): string {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
-/** The sentence speechSynthesis reads for a problem. */
-export function speakableQuestion(problem: Problem): string {
+/** Short spoken chunks. Longer questions are split so they are not one run-on line. */
+export function questionPhrases(problem: Problem): string[] {
   const food = foodById(problem.foodId);
   if (problem.presentation === "pictures" && food) {
     if (problem.operator === "-" && problem.operands.length === 2) {
       const [total, away] = problem.operands;
-      const there = total === 1 ? "There is" : "There are";
+      const there = total === 1 ? `There is ${countPhrase(total, food)}.` : `There are ${countPhrase(total, food)}.`;
       const leaves =
         away === 1
           ? `One ${food.singular} goes away.`
           : `${capitalize(numberWord(away))} ${food.plural} go away.`;
-      return `${there} ${countPhrase(total, food)}. ${leaves} How many are left?`;
+      return [there, leaves, "How many are left?"];
     }
-    const parts = problem.operands.map((count) => countPhrase(count, food));
-    return `What is ${parts.join(" plus ")}?`;
+    return [`How many ${food.plural} are there altogether?`];
   }
   const words = problem.operands.map((value) => numberWord(value));
   if (problem.operator === "-" && words.length === 2) {
-    return `What is ${words[0]} minus ${words[1]}?`;
+    return [`What is ${words[0]} minus ${words[1]}?`];
   }
-  return `What is ${words.join(" plus ")}?`;
+  if (words.length <= 2) return [`What is ${words.join(" plus ")}?`];
+  const head = words.slice(0, -1).join(" plus ");
+  const tail = words[words.length - 1];
+  return [`What is ${head}.`, `Plus ${tail}?`];
+}
+
+/** The sentence shown to a screen reader, and the spoken question joined back together. */
+export function speakableQuestion(problem: Problem): string {
+  return questionPhrases(problem).join(" ");
 }
 
 export function sampleProblem(kind: "numbers" | "pictures"): Problem {

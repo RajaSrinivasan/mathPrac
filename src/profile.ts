@@ -1,11 +1,12 @@
 import type { Level } from "./problems";
+import { VOICE_STORAGE_KEY } from "./voices";
 
 export const PROFILE_KEY = "mathprac.profile.v2";
 const LEGACY_PROFILE_KEY = "mathprac.profile.v1";
 
 /** Keys from older builds that must not be read back into a new session. */
 export function staleStorageKeys(keys: readonly string[]): string[] {
-  return keys.filter((key) => key.startsWith("mathprac.") && key !== PROFILE_KEY);
+  return keys.filter((key) => key.startsWith("mathprac.") && key !== PROFILE_KEY && key !== VOICE_STORAGE_KEY);
 }
 
 export interface Profile {

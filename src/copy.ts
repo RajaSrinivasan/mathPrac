@@ -1,8 +1,8 @@
 export const GREETING = "Hello there. What is your name?";
 
-export const GENTLE = ["Have another try.", "Look again.", "Let's try once more."] as const;
+export const GENTLE = ["Hmm, let's try again!", "Almost! Let's look again.", "Good try! Have another go."] as const;
 
-export const PRAISE = ["Yes!", "That's it!", "You did it!"] as const;
+export const PRAISE = ["Yay! You got it!", "Wow, super job!", "That's right!", "Nice counting!"] as const;
 
 /** Quiet moment after ordinary praise, before the next question is read. */
 export const PRAISE_PAUSE_MS = 1200;
