@@ -20,6 +20,7 @@ import {
   courseFinished,
   dealProblem,
   initialDeal,
+  questionPhrases,
   sampleProblem,
   speakableQuestion,
   type DealState,
@@ -28,14 +29,20 @@ import {
 } from "./problems";
 import { loadNameRecording, recordingSupported, recordOnce, saveNameRecording } from "./recording";
 import {
+  englishVoiceChoices,
   listenForSpeech,
   numberFromSpeech,
   playBlob,
   recognitionSupported,
+  saveVoiceUri,
+  selectedVoiceUri,
   silence,
   speak,
+  speakPhrases,
   stopPlayback,
+  type SpeakStatus,
   unlockAudio,
+  watchVoices,
   type ListenSession,
 } from "./voice";
 
@@ -128,6 +135,48 @@ function playGreeting(): void {
   });
 }
 
+function voiceOptionsHtml(): string {
+  const voices = englishVoiceChoices();
+  const selected = selectedVoiceUri();
+  if (voices.length === 0) return `<option value="">Waiting for voices…</option>`;
+  return voices
+    .map(
+      (voice) =>
+        `<option value="${esc(voice.voiceURI)}"${voice.voiceURI === selected ? " selected" : ""}>${esc(voice.name)}</option>`,
+    )
+    .join("");
+}
+
+function refreshVoiceSelect(): void {
+  const select = document.querySelector<HTMLSelectElement>("#voice-pick");
+  if (!select || screen !== "start") return;
+  const voices = englishVoiceChoices();
+  const selected = selectedVoiceUri();
+  const previous = select.value;
+  select.replaceChildren();
+  if (voices.length === 0) {
+    const waiting = document.createElement("option");
+    waiting.value = "";
+    waiting.textContent = "Waiting for voices…";
+    select.add(waiting);
+    select.disabled = true;
+    return;
+  }
+  select.disabled = false;
+  for (const voice of voices) {
+    const option = document.createElement("option");
+    option.value = voice.voiceURI;
+    option.textContent = voice.name;
+    select.add(option);
+  }
+  const keep = voices.some((voice) => voice.voiceURI === previous) ? previous : selected ?? "";
+  if (keep) select.value = keep;
+}
+
+function sayQuestion(current: Problem): Promise<SpeakStatus> {
+  return speakPhrases(questionPhrases(current), "question");
+}
+
 function render(): void {
   app.dataset.screen = screen;
   app.className = `app screen-${screen}${locked ? " locked" : ""}`;
@@ -194,6 +243,14 @@ function renderStart(): string {
         <div class="field">
           <span id="level-label">Level</span>
           <div class="level-row" role="group" aria-labelledby="level-label">${levels}</div>
+        </div>
+        <div class="field">
+          <span id="voice-label">Voice</span>
+          <div class="voice-row">
+            <select id="voice-pick" aria-labelledby="voice-label">${voiceOptionsHtml()}</select>
+            <button type="button" class="step" data-act="test-voice">Test</button>
+          </div>
+          <p class="parent-note">For the most natural voice on iPad: Settings &gt; Accessibility &gt; Spoken Content &gt; Voices &gt; English, download an Enhanced or Premium voice (e.g. Ava or Zoe), then pick it here.</p>
         </div>
         ${note}
       </form>
@@ -323,13 +380,13 @@ function nextProblem(): Problem {
 }
 
 async function praise(): Promise<void> {
-  await speak(praiseLine(correctTotal));
+  await speak(praiseLine(correctTotal), "praise");
   await delay(PRAISE_PAUSE_MS);
 }
 
 /** "Good job", then the child's recording, then a quiet moment before anything else. */
 async function congratulate(): Promise<void> {
-  await speak(levelCompletePhrase(spokenName(profile.name), nameBlob !== null));
+  await speak(levelCompletePhrase(spokenName(profile.name), nameBlob !== null), "praise");
   if (nameBlob) await playBlob(nameBlob);
   await delay(LEVEL_END_PAUSE_MS);
 }
@@ -339,14 +396,14 @@ async function celebrateFinish(token: number): Promise<void> {
   const total = solvedTotal;
   const name = spokenName(profile.name);
   const still = () => token === feedbackToken && screen === "finish";
-  await speak(finishLead(name, nameBlob !== null));
+  await speak(finishLead(name, nameBlob !== null), "praise");
   if (!still()) return;
   if (nameBlob) await playBlob(nameBlob);
   if (!still()) return;
   await delay(LEVEL_END_PAUSE_MS);
   if (!still()) return;
   launchConfetti();
-  await speak(finishTotalPhrase(total));
+  await speak(finishTotalPhrase(total), "praise");
 }
 
 function startPractice(): void {
@@ -368,7 +425,7 @@ function startPractice(): void {
   problem = nextProblem();
   render();
   announce(`Level ${profile.level}`);
-  void speak(speakableQuestion(problem));
+  void sayQuestion(problem);
 }
 
 function goHome(): void {
@@ -399,7 +456,7 @@ async function goUp(): Promise<void> {
   render();
   announce("Next level");
   await speak("Bigger numbers!");
-  if (screen === "practice" && problem) await speak(speakableQuestion(problem));
+  if (screen === "practice" && problem) await sayQuestion(problem);
 }
 
 async function submitAnswer(value: number): Promise<void> {
@@ -420,9 +477,9 @@ async function submitAnswer(value: number): Promise<void> {
     wrongCount += 1;
     render();
     announce("Try again");
-    await speak(gentleLine(wrongCount));
+    await speak(gentleLine(wrongCount), "gentle");
     if (token !== feedbackToken || screen !== "practice" || problem !== current) return;
-    await speak(speakableQuestion(current));
+    await sayQuestion(current);
     if (token !== feedbackToken) return;
     if (feedback === "wrong") {
       feedback = "none";
@@ -474,7 +531,7 @@ async function submitAnswer(value: number): Promise<void> {
   problem = nextProblem();
   locked = false;
   render();
-  if (problem) await speak(speakableQuestion(problem));
+  if (problem) await sayQuestion(problem);
 }
 
 async function hearAnswer(): Promise<void> {
@@ -498,7 +555,7 @@ async function hearAnswer(): Promise<void> {
   const value = numberFromSpeech(text);
   render();
   if (value === null) {
-    void speak(gentleLine(wrongCount));
+    void speak(gentleLine(wrongCount), "gentle");
     return;
   }
   void submitAnswer(value);
@@ -566,6 +623,13 @@ app.addEventListener("submit", (event) => {
   if (screen === "start") startPractice();
 });
 
+app.addEventListener("change", (event) => {
+  const target = event.target;
+  if (target instanceof HTMLSelectElement && target.id === "voice-pick" && target.value) {
+    saveVoiceUri(target.value);
+  }
+});
+
 app.addEventListener("input", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
@@ -593,7 +657,7 @@ app.addEventListener("click", (event) => {
     greetingStarted = true;
     void speak(GREETING);
   } else if (act === "replay") {
-    if (problem) void speak(speakableQuestion(problem));
+    if (problem) void sayQuestion(problem);
   } else if (act === "play-name") {
     unlockAudio();
     if (nameBlob) void playBlob(nameBlob);
@@ -614,6 +678,8 @@ app.addEventListener("click", (event) => {
     render();
   } else if (act === "level-up") {
     void goUp();
+  } else if (act === "test-voice") {
+    void speak("Hi! Let's count together.", "praise");
   } else if (act === "home") {
     goHome();
   } else if (act === "again") {
@@ -680,7 +746,7 @@ function boot(): void {
   render();
   if (screen === "start") playGreeting();
   else if (screen === "finish") void celebrateFinish(feedbackToken);
-  else if (problem) void speak(speakableQuestion(problem));
+  else if (problem) void sayQuestion(problem);
   void loadNameRecording()
     .then((blob) => {
       nameBlob = blob;
@@ -689,4 +755,5 @@ function boot(): void {
     .catch(() => {});
 }
 
+watchVoices(() => refreshVoiceSelect());
 boot();

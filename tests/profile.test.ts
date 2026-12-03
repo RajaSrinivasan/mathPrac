@@ -9,6 +9,7 @@ import {
 } from "../src/copy";
 import { courseFinished, LEVEL_5_SOLVED } from "../src/problems";
 import { PROFILE_KEY, defaultProfile, parseProfile, staleStorageKeys } from "../src/profile";
+import { VOICE_STORAGE_KEY } from "../src/voices";
 
 describe("profile", () => {
   it("starts from a level 1 age 4 profile", () => {
@@ -60,7 +61,7 @@ describe("spoken copy", () => {
   });
 
   it("drops leftover storage from older builds", () => {
-    expect(staleStorageKeys([PROFILE_KEY, "mathprac.profile.v1", "mathprac.deal", "other"])).toEqual([
+    expect(staleStorageKeys([PROFILE_KEY, VOICE_STORAGE_KEY, "mathprac.profile.v1", "mathprac.deal", "other"])).toEqual([
       "mathprac.profile.v1",
       "mathprac.deal",
     ]);

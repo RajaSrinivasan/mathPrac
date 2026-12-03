@@ -333,7 +333,7 @@ describe("problem generator", () => {
     expect(problemErrors(numbers)).toEqual([]);
 
     const pictures = sampleProblem("pictures");
-    expect(speakableQuestion(pictures)).toBe("What is five apples plus three apples?");
+    expect(speakableQuestion(pictures)).toBe("How many apples are there altogether?");
     expect(problemErrors(pictures)).toEqual([]);
 
     expect(
@@ -356,7 +356,7 @@ describe("problem generator", () => {
         answer: 6,
         foodId: "apple",
       }),
-    ).toBe("What is two plus zero plus four?");
+    ).toBe("What is two plus zero. Plus four?");
 
     expect(
       speakableQuestion({
