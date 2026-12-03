@@ -1,6 +1,6 @@
 import "./style.css";
 import { registerSW } from "virtual:pwa-register";
-import { GREETING, gentleLine, levelCompletePhrase, praiseLine } from "./copy";
+import { GREETING, LEVEL_END_PAUSE_MS, PRAISE_PAUSE_MS, gentleLine, levelCompletePhrase, praiseLine } from "./copy";
 import { foodById } from "./foods";
 import { houseIcon, micIcon, playIcon, speakerIcon, starIcon, stopIcon, upIcon } from "./icons";
 import { cleanupSpokenName, spokenName } from "./names";
@@ -282,16 +282,15 @@ function nextProblem(): Problem {
 }
 
 async function praise(): Promise<void> {
-  const status = await speak(praiseLine(correctTotal));
-  if (status === "missing") await delay(550);
+  await speak(praiseLine(correctTotal));
+  await delay(PRAISE_PAUSE_MS);
 }
 
-/** Level complete: "Great job!" and then the child's own recording of their name. */
+/** "Good job", then the child's recording, then a quiet moment before anything else. */
 async function congratulate(): Promise<void> {
-  const phrase = levelCompletePhrase(spokenName(profile.name), nameBlob !== null);
-  const status = await speak(phrase);
-  if (status === "missing") await delay(700);
+  await speak(levelCompletePhrase(spokenName(profile.name), nameBlob !== null));
   if (nameBlob) await playBlob(nameBlob);
+  await delay(LEVEL_END_PAUSE_MS);
 }
 
 function startPractice(): void {
@@ -383,7 +382,7 @@ async function submitAnswer(value: number): Promise<void> {
   if (offer) levelUpOffer = true;
   feedback = "right";
   render();
-  announce(justFinished ? "Great job" : "Yes");
+  announce(justFinished ? "Good job" : "Yes");
   if (justFinished || correctTotal % 2 === 0) launchConfetti();
   if (justFinished) await congratulate();
   else await praise();
