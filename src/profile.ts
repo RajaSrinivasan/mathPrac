@@ -1,6 +1,12 @@
 import type { Level } from "./problems";
 
-export const PROFILE_KEY = "mathprac.profile.v1";
+export const PROFILE_KEY = "mathprac.profile.v2";
+const LEGACY_PROFILE_KEY = "mathprac.profile.v1";
+
+/** Keys from older builds that must not be read back into a new session. */
+export function staleStorageKeys(keys: readonly string[]): string[] {
+  return keys.filter((key) => key.startsWith("mathprac.") && key !== PROFILE_KEY);
+}
 
 export interface Profile {
   name: string;
@@ -33,9 +39,23 @@ export function parseProfile(raw: string | null | undefined): Profile {
   }
 }
 
+function storageKeys(): string[] {
+  const keys: string[] = [];
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index);
+    if (key) keys.push(key);
+  }
+  return keys;
+}
+
 export function loadProfile(): Profile {
   try {
-    return parseProfile(localStorage.getItem(PROFILE_KEY));
+    const current = localStorage.getItem(PROFILE_KEY);
+    const legacy = localStorage.getItem(LEGACY_PROFILE_KEY);
+    const profile = parseProfile(current ?? legacy);
+    if (!current) saveProfile(profile);
+    for (const key of staleStorageKeys(storageKeys())) localStorage.removeItem(key);
+    return profile;
   } catch {
     return defaultProfile();
   }

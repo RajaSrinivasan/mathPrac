@@ -24,6 +24,17 @@ export function gentleLine(attempt: number): string {
   return GENTLE[index];
 }
 
+/** First sentence on the finish screen. The name recording, when it exists, plays after this. */
+export function finishLead(name: string | null, hasRecording: boolean): string {
+  if (hasRecording || !name) return "Great job!";
+  return `Great job, ${name}!`;
+}
+
+export function finishTotalPhrase(total: number): string {
+  const label = total === 1 ? "problem" : "problems";
+  return `You solved ${total} ${label}!`;
+}
+
 export function praiseLine(correctCount: number): string {
   const index = ((correctCount % PRAISE.length) + PRAISE.length) % PRAISE.length;
   return PRAISE[index];

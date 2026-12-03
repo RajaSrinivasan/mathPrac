@@ -52,6 +52,30 @@ describe("problem generator", () => {
     }
   });
 
+  it("deals 5000 level 1 problems and every one is addition", () => {
+    const problems = sequence(1, 5000, 2026);
+    expect(problems).toHaveLength(5000);
+    for (const problem of problems) {
+      expect(problem.operator).toBe("+");
+      expect(problem.level).toBe(1);
+      expect(problemErrors(problem)).toEqual([]);
+    }
+  });
+
+  it("does not carry subtraction into level 1 from a later level", () => {
+    const rng = mulberry32(77);
+    let state = initialDeal();
+    for (let index = 0; index < 40; index++) {
+      const dealt = dealProblem(5, state, rng);
+      state = dealt.state;
+    }
+    for (let index = 0; index < 40; index++) {
+      const dealt = dealProblem(1, state, rng);
+      expect(dealt.problem.operator).toBe("+");
+      state = dealt.state;
+    }
+  });
+
   it("level 1 is addition only with numbers 1 to 5", () => {
     const problems = sequence(1, 200, 11);
     expect(problems.every((problem) => problem.operator === "+")).toBe(true);
