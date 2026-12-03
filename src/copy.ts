@@ -4,13 +4,19 @@ export const GENTLE = ["Have another try.", "Look again.", "Let's try once more.
 
 export const PRAISE = ["Yes!", "That's it!", "You did it!"] as const;
 
+/** Quiet moment after ordinary praise, before the next question is read. */
+export const PRAISE_PAUSE_MS = 1200;
+
+/** Quiet moment after "Good job" and the name recording, before anything else. */
+export const LEVEL_END_PAUSE_MS = 1500;
+
 /**
- * Spoken just before the child's own name recording at the end of a level.
- * When there is no recording, the name is spoken instead.
+ * Spoken at the end of a level, before the child's own name recording.
+ * When there is no recording, the name is spoken in the same sentence.
  */
 export function levelCompletePhrase(name: string | null, hasRecording: boolean): string {
-  if (hasRecording) return "Great job!";
-  return name ? `Great job, ${name}!` : "Great job!";
+  if (hasRecording) return "Good job!";
+  return name ? `Good job, ${name}!` : "Good job!";
 }
 
 export function gentleLine(attempt: number): string {

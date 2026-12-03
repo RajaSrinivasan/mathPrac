@@ -25,7 +25,8 @@ export interface DealState {
 
 interface Target {
   answer: number;
-  /** Prefer a sum that includes a zero, so level 4 still shows zero next to bigger numbers. */
+  operator: Operator;
+  /** Prefer a sum that includes a zero so addition still shows 0 next to a bigger number. */
   zero: boolean;
 }
 
@@ -57,11 +58,11 @@ export function answerSpan(level: Level): { min: number; max: number } {
     case 2:
       return { min: 2, max: 20 };
     case 3:
-      return { min: 1, max: 9 };
+      return { min: 0, max: 20 };
     case 4:
       return { min: 0, max: 30 };
     case 5:
-      return { min: 0, max: 9 };
+      return { min: 0, max: 20 };
     default: {
       const never: never = level;
       return never;
@@ -80,8 +81,8 @@ function shuffle<T>(items: readonly T[], rng: () => number): T[] {
   return copy;
 }
 
-function pushCopies(bag: Target[], answer: number, copies: number, zero = false): void {
-  for (let index = 0; index < copies; index++) bag.push({ answer, zero });
+function pushCopies(bag: Target[], answer: number, copies: number, operator: Operator, zero = false): void {
+  for (let index = 0; index < copies; index++) bag.push({ answer, operator, zero });
 }
 
 /** Every legal answer appears. Small answers get one copy; larger answers get several. */
@@ -89,45 +90,65 @@ function bagFor(level: Level): Target[] {
   const bag: Target[] = [];
   switch (level) {
     case 1:
-      for (let answer = 2; answer <= 10; answer++) pushCopies(bag, answer, answer <= 3 ? 1 : answer <= 5 ? 3 : 4);
+      for (let answer = 2; answer <= 10; answer++) {
+        pushCopies(bag, answer, answer <= 3 ? 1 : answer <= 5 ? 3 : 4, "+");
+      }
       break;
     case 2:
       for (let answer = 2; answer <= 20; answer++) {
         const copies = answer <= 6 ? 1 : answer <= 11 ? 2 : answer <= 16 ? 4 : 5;
-        pushCopies(bag, answer, copies);
+        pushCopies(bag, answer, copies, "+");
       }
       break;
     case 3:
-      pushCopies(bag, 1, 1);
-      pushCopies(bag, 2, 1);
-      pushCopies(bag, 3, 3);
-      pushCopies(bag, 4, 4);
-      pushCopies(bag, 5, 4);
-      pushCopies(bag, 6, 3);
-      pushCopies(bag, 7, 2);
-      pushCopies(bag, 8, 2);
-      pushCopies(bag, 9, 1);
+      // About 30% addition (24 of 78). Subtraction stays strictly positive.
+      for (const [answer, copies] of [
+        [1, 2],
+        [2, 2],
+        [3, 6],
+        [4, 11],
+        [5, 11],
+        [6, 9],
+        [7, 7],
+        [8, 4],
+        [9, 2],
+      ] as const) {
+        pushCopies(bag, answer, copies, "-");
+      }
+      for (let answer = 0; answer <= 20; answer++) pushCopies(bag, answer, 1, "+");
+      pushCopies(bag, 10, 1, "+", true);
+      pushCopies(bag, 18, 1, "+");
+      pushCopies(bag, 20, 1, "+");
       break;
     case 4:
-      pushCopies(bag, 0, 2);
-      pushCopies(bag, 1, 1);
-      pushCopies(bag, 2, 1);
-      for (let answer = 3; answer <= 14; answer++) pushCopies(bag, answer, 1);
-      for (let answer = 15; answer <= 20; answer++) pushCopies(bag, answer, 3);
-      for (let answer = 21; answer <= 30; answer++) pushCopies(bag, answer, 4);
-      for (const answer of [16, 18, 18, 20, 20]) pushCopies(bag, answer, 1, true);
+      pushCopies(bag, 0, 2, "+");
+      pushCopies(bag, 1, 1, "+");
+      pushCopies(bag, 2, 1, "+");
+      for (let answer = 3; answer <= 14; answer++) pushCopies(bag, answer, 1, "+");
+      for (let answer = 15; answer <= 20; answer++) pushCopies(bag, answer, 3, "+");
+      for (let answer = 21; answer <= 30; answer++) pushCopies(bag, answer, 4, "+");
+      for (const answer of [16, 18, 18, 20, 20]) pushCopies(bag, answer, 1, "+", true);
       break;
     case 5:
-      pushCopies(bag, 0, 4);
-      pushCopies(bag, 1, 1);
-      pushCopies(bag, 2, 1);
-      pushCopies(bag, 3, 3);
-      pushCopies(bag, 4, 4);
-      pushCopies(bag, 5, 3);
-      pushCopies(bag, 6, 2);
-      pushCopies(bag, 7, 2);
-      pushCopies(bag, 8, 1);
-      pushCopies(bag, 9, 1);
+      // Half addition, half subtraction. Subtraction may reach 0.
+      for (const [answer, copies] of [
+        [0, 5],
+        [1, 1],
+        [2, 1],
+        [3, 2],
+        [4, 3],
+        [5, 3],
+        [6, 3],
+        [7, 2],
+        [8, 2],
+        [9, 2],
+      ] as const) {
+        pushCopies(bag, answer, copies, "-");
+      }
+      for (let answer = 0; answer <= 20; answer++) pushCopies(bag, answer, 1, "+");
+      pushCopies(bag, 10, 1, "+", true);
+      pushCopies(bag, 18, 1, "+");
+      pushCopies(bag, 20, 1, "+");
       break;
     default: {
       const never: never = level;
@@ -170,21 +191,12 @@ function tripleSums(sum: number, wantZero: boolean): number[][] {
 }
 
 function operandChoices(level: Level, target: Target): number[][] {
-  switch (level) {
-    case 1:
-      return additionPairs(target.answer, 1, 5);
-    case 2:
-      return additionPairs(target.answer, 1, 10);
-    case 3:
-    case 5:
-      return subtractionPairs(target.answer);
-    case 4:
-      return tripleSums(target.answer, target.zero);
-    default: {
-      const never: never = level;
-      return never;
-    }
-  }
+  if (target.operator === "-") return subtractionPairs(target.answer);
+  if (level === 4) return tripleSums(target.answer, target.zero);
+  const low = level === 1 ? 1 : level === 2 ? 1 : 0;
+  const high = level === 1 ? 5 : 10;
+  const pairs = additionPairs(target.answer, low, high);
+  return target.zero ? pairs.filter((pair) => pair.includes(0)) : pairs;
 }
 
 /** Keep the splits whose numbers sit nearest the top of the range. */
@@ -193,17 +205,14 @@ function preferred(choices: number[][]): number[][] {
   const score = (values: number[]) => {
     const ones = values.filter((value) => value === 1).length;
     const tiny = values.filter((value) => value === 1 || value === 2).length;
+    const zeros = values.filter((value) => value === 0).length;
     const high = values.filter((value) => value >= 6).length;
     const floor = Math.min(...values);
-    return high * 50 + floor * 8 - ones * 40 - tiny * 12;
+    return high * 50 + floor * 8 - ones * 40 - tiny * 12 - zeros * 200;
   };
   const best = Math.max(...choices.map(score));
   const top = choices.filter((values) => score(values) >= best - 8);
   return top.length > 0 ? top : choices;
-}
-
-function operatorFor(level: Level): Operator {
-  return level === 3 || level === 5 ? "-" : "+";
 }
 
 export function problemKey(operator: Operator, operands: number[]): string {
@@ -223,9 +232,8 @@ export function dealProblem(
 ): { problem: Problem; state: DealState } {
   const bags = state.bags.map((bag) => bag.slice());
   let bag = bags[level] ?? [];
-  const operator = operatorFor(level);
   const skipped: Target[] = [];
-  let picked: { answer: number; operands: number[] } | null = null;
+  let picked: { operator: Operator; operands: number[] } | null = null;
 
   const refill = () => {
     bag = shuffle(bagFor(level), rng);
@@ -242,30 +250,34 @@ export function dealProblem(
     const target = bag[index] as Target;
     bag = bag.slice(0, index).concat(bag.slice(index + 1));
     const options = shuffle(preferred(operandChoices(level, target)), rng);
-    const fresh = options.find((operands) => !state.recentKeys.includes(problemKey(operator, operands)));
+    const fresh = options.find((operands) => !state.recentKeys.includes(problemKey(target.operator, operands)));
     if (fresh) {
-      picked = { answer: target.answer, operands: fresh };
+      picked = { operator: target.operator, operands: fresh };
     } else if (options.length > 0 && guard > 70) {
-      picked = { answer: target.answer, operands: options[0] as number[] };
+      picked = { operator: target.operator, operands: options[0] as number[] };
     } else if (options.length > 0) {
       skipped.push(target);
     }
   }
 
   if (!picked) {
-    const fallbackAnswer = level === 4 ? 18 : level === 1 ? 8 : 10;
-    const operands = preferred(operandChoices(level, { answer: fallbackAnswer, zero: false }))[0] ?? [2, 2];
-    picked = { answer: expectedAnswer(operator, operands), operands };
+    const fallback: Target = {
+      answer: level === 4 ? 18 : level === 1 ? 8 : 10,
+      operator: "+",
+      zero: false,
+    };
+    const operands = preferred(operandChoices(level, fallback))[0] ?? [2, 2];
+    picked = { operator: "+", operands };
   }
 
   bag = bag.concat(skipped);
   bags[level] = bag;
   const food = FOODS[Math.floor(rng() * FOODS.length)] ?? FOODS[0];
-  const answer = expectedAnswer(operator, picked.operands);
+  const answer = expectedAnswer(picked.operator, picked.operands);
   const problem: Problem = {
     level,
     presentation: state.presentation,
-    operator,
+    operator: picked.operator,
     operands: picked.operands,
     answer,
     foodId: food.id,
@@ -275,7 +287,7 @@ export function dealProblem(
     state: {
       presentation: state.presentation === "pictures" ? "numbers" : "pictures",
       lastAnswer: answer,
-      recentKeys: [...state.recentKeys, problemKey(operator, picked.operands)].slice(-RECENT_LIMIT),
+      recentKeys: [...state.recentKeys, problemKey(picked.operator, picked.operands)].slice(-RECENT_LIMIT),
       bags,
     },
   };
@@ -291,7 +303,7 @@ export function generateProblem(
 
 /** Buttons a child can tap for this level, including wrong choices around the real answers. */
 export function answerChoices(level: Level): number[] {
-  const max = level === 2 ? 20 : level === 4 ? 30 : 10;
+  const max = level === 4 ? 30 : level === 1 ? 10 : 20;
   return Array.from({ length: max + 1 }, (_, index) => index);
 }
 
@@ -323,9 +335,13 @@ export function problemErrors(problem: Problem): string[] {
       break;
     case 3:
       if (operands.length !== 2) errors.push("L3 count");
-      if (operator !== "-") errors.push("L3 op");
-      if (operands.some((value) => value < 1 || value > 10)) errors.push("L3 range");
-      if (answer < 1) errors.push("L3 not positive");
+      if (operator === "-") {
+        if (operands.some((value) => value < 1 || value > 10)) errors.push("L3 range");
+        if (answer < 1) errors.push("L3 not positive");
+      } else if (operator === "+") {
+        if (operands.some((value) => value < 0 || value > 10)) errors.push("L3 range");
+        if (answer > 20) errors.push("L3 sum");
+      } else errors.push("L3 op");
       break;
     case 4:
       if (operands.length !== 3) errors.push("L4 count");
@@ -334,9 +350,13 @@ export function problemErrors(problem: Problem): string[] {
       break;
     case 5:
       if (operands.length !== 2) errors.push("L5 count");
-      if (operator !== "-") errors.push("L5 op");
-      if (operands.some((value) => value < 1 || value > 10)) errors.push("L5 range");
-      if (answer < 0) errors.push("L5 negative");
+      if (operator === "-") {
+        if (operands.some((value) => value < 1 || value > 10)) errors.push("L5 range");
+        if (answer < 0) errors.push("L5 negative");
+      } else if (operator === "+") {
+        if (operands.some((value) => value < 0 || value > 10)) errors.push("L5 range");
+        if (answer > 20) errors.push("L5 sum");
+      } else errors.push("L5 op");
       break;
     default:
       break;

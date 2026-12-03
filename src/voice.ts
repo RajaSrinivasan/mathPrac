@@ -137,11 +137,12 @@ export function speak(text: string): Promise<SpeakStatus> {
     } catch {
       finish("missing");
     }
-    window.setTimeout(() => finish("ok"), Math.min(9000, 1400 + text.length * 70));
+    // Resolve on the utterance end event. The timer only unsticks a browser that never fires it.
+    window.setTimeout(() => finish("ok"), 10000);
   });
 }
 
-export function playBlob(blob: Blob, timeoutMs = 5000): Promise<void> {
+export function playBlob(blob: Blob, timeoutMs = 12000): Promise<void> {
   const audio = audioElement();
   if (!audio) return Promise.resolve();
   const url = URL.createObjectURL(blob);
@@ -150,16 +151,13 @@ export function playBlob(blob: Blob, timeoutMs = 5000): Promise<void> {
     const finish = () => {
       if (settled) return;
       settled = true;
+      window.clearTimeout(timer);
       URL.revokeObjectURL(url);
       resolve();
     };
+    const timer = window.setTimeout(finish, timeoutMs);
     audio.onended = finish;
     audio.onerror = finish;
-    const timer = window.setTimeout(finish, timeoutMs);
-    audio.onended = () => {
-      window.clearTimeout(timer);
-      finish();
-    };
     audio.src = url;
     void audio.play().catch(finish);
   });

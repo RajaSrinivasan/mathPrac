@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GREETING, levelCompletePhrase } from "../src/copy";
+import { GREETING, LEVEL_END_PAUSE_MS, PRAISE_PAUSE_MS, levelCompletePhrase } from "../src/copy";
 import { defaultProfile, parseProfile } from "../src/profile";
 
 describe("profile", () => {
@@ -30,9 +30,13 @@ describe("spoken copy", () => {
     expect(GREETING).toBe("Hello there. What is your name?");
   });
 
-  it("saves the name recording for the end of a level", () => {
-    expect(levelCompletePhrase("Mia", true)).toBe("Great job!");
-    expect(levelCompletePhrase("Mia", false)).toBe("Great job, Mia!");
-    expect(levelCompletePhrase(null, false)).toBe("Great job!");
+  it("says Good job, then the recording, then leaves a pause", () => {
+    expect(levelCompletePhrase("Jane", true)).toBe("Good job!");
+    expect(levelCompletePhrase("Jane", false)).toBe("Good job, Jane!");
+    expect(levelCompletePhrase(null, false)).toBe("Good job!");
+    expect(PRAISE_PAUSE_MS).toBeGreaterThanOrEqual(1000);
+    expect(PRAISE_PAUSE_MS).toBeLessThanOrEqual(1500);
+    expect(LEVEL_END_PAUSE_MS).toBeGreaterThanOrEqual(1000);
+    expect(LEVEL_END_PAUSE_MS).toBeLessThanOrEqual(1500);
   });
 });

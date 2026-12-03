@@ -18,7 +18,7 @@ Every question is read with `speechSynthesis`. The speaker button says it again.
 
 A wrong answer stays put. The app says something gentle and the child tries the same question again. Stars, confetti, and a short spoken cheer mark correct answers. The recording of the child’s name waits until they finish a level.
 
-Three correct answers in a row finishes the level. The app says “Great job!” and plays the child’s own name recording, then a large star button moves up one level. It does not happen by itself.
+Three correct answers in a row finishes the level. The app says “Good job”, waits until that finishes, then plays the child’s own name recording. After a short quiet moment a large star button moves up one level. It does not happen by itself. Other cheers are spoken too, and each one is followed by a short pause before the next question.
 
 ## Levels
 
@@ -26,9 +26,9 @@ Three correct answers in a row finishes the level. The app says “Great job!”
 | --- | --- |
 | 1 | Addition only. Both numbers are 1–5, and higher numbers show up more often than 1. |
 | 2 | Addition only. Both numbers are 1–10, so the sum is at most 20. |
-| 3 | Subtraction. Both numbers are 1–10. The result is at least 1. |
-| 4 | Three numbers added, each from 0 to 10. Zero shows up as something you can add. |
-| 5 | Subtraction of numbers 1–10. The result can be 0 and is never negative. |
+| 3 | About 3 in 10 questions are addition of two numbers from 0 to 10 (sums up to 20). The rest are subtraction that stays at least 1. |
+| 4 | Three numbers added, each from 0 to 10. A zero addend shows up on some of them. |
+| 5 | Addition and subtraction, about half each. Subtraction can reach 0 and never goes negative. Addition uses numbers from 0 to 10. |
 
 Problems alternate between numerals and plates of fruit and vegetables, including across a level change. A subtraction picture shows the pieces that go away crossed out and sliding off the plate. Answers are dealt from a shuffled bag so the same total does not come up twice in a row, and levels 2–5 lean toward numbers near 10.
 
@@ -48,4 +48,4 @@ The dev server uses base path `/mathPrac/`, so open `http://localhost:5173/mathP
 
 `?sample=numbers`, `?sample=pictures`, and `?sample=takeaway` open a fixed level 1 question, which is handy for screenshots.
 
-GitHub Actions runs the tests and the build on pull requests. Pushes to `main` also deploy with `actions/upload-pages-artifact` and `actions/deploy-pages`. The service worker uses `skipWaiting` and `clientsClaim`, a versioned cache (`mathprac-v2`), and checks for an update when the app comes back to the foreground.
+GitHub Actions runs the tests and the build on pull requests. Pushes to `main` also deploy with `actions/upload-pages-artifact` and `actions/deploy-pages`. The service worker uses `skipWaiting` and `clientsClaim`, a versioned cache (`mathprac-v3`), and checks for an update when the app comes back to the foreground.

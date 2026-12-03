@@ -73,19 +73,32 @@ describe("problem generator", () => {
     expect(problems.every((problem) => problem.answer <= 20 && problem.answer >= 2)).toBe(true);
   });
 
-  it("level 3 subtracts operands from 1 to 10 and stays positive", () => {
-    const problems = batch(3, 200, 33);
-    expect(problems.every((problem) => problem.operator === "-")).toBe(true);
-    expect(problems.every((problem) => problem.answer >= 1)).toBe(true);
-    expect(problems.some((problem) => problem.operands[0] === 10)).toBe(true);
-    expect(problems.some((problem) => problem.answer === 0)).toBe(false);
+  it("level 3 mixes a little addition into positive subtraction", () => {
+    const problems = sequence(3, 400, 33);
+    const additions = problems.filter((problem) => problem.operator === "+");
+    const subtractions = problems.filter((problem) => problem.operator === "-");
+    expect(additions.length / problems.length).toBeGreaterThan(0.24);
+    expect(additions.length / problems.length).toBeLessThan(0.38);
+    for (const problem of subtractions) {
+      expect(problem.operands.every((value) => value >= 1 && value <= 10)).toBe(true);
+      expect(problem.answer).toBeGreaterThanOrEqual(1);
+    }
+    for (const problem of additions) {
+      expect(problem.operands.every((value) => value >= 0 && value <= 10)).toBe(true);
+      expect(problem.answer).toBeLessThanOrEqual(20);
+      expect(problem.answer).toBe(problem.operands[0] + problem.operands[1]);
+    }
+    const withZero = additions.filter((problem) => problem.operands.includes(0)).length / additions.length;
+    expect(withZero).toBeGreaterThanOrEqual(0.1);
+    expect(withZero).toBeLessThanOrEqual(0.15);
   });
 
   it("level 4 adds three numbers from 0 to 10 and sometimes uses zero", () => {
-    const problems = batch(4, 200, 44);
+    const problems = batch(4, 400, 44);
     expect(problems.every((problem) => problem.operator === "+" && problem.operands.length === 3)).toBe(true);
-    const withZero = problems.filter((problem) => problem.operands.includes(0));
-    expect(withZero.length).toBeGreaterThan(10);
+    const withZero = problems.filter((problem) => problem.operands.includes(0)).length / problems.length;
+    expect(withZero).toBeGreaterThanOrEqual(0.1);
+    expect(withZero).toBeLessThanOrEqual(0.15);
     expect(problems.some((problem) => problem.operands.includes(10))).toBe(true);
     expect(problems.every((problem) => problem.operands.every((value) => value >= 0 && value <= 10))).toBe(true);
     for (const problem of problems) {
@@ -93,12 +106,25 @@ describe("problem generator", () => {
     }
   });
 
-  it("level 5 subtracts down to zero and never goes negative", () => {
-    const problems = batch(5, 200, 55);
-    expect(problems.every((problem) => problem.operator === "-")).toBe(true);
-    expect(problems.every((problem) => problem.answer >= 0)).toBe(true);
-    const zeros = problems.filter((problem) => problem.answer === 0);
-    expect(zeros.length).toBeGreaterThan(10);
+  it("level 5 mixes addition and subtraction and never goes negative", () => {
+    const problems = sequence(5, 400, 55);
+    const additions = problems.filter((problem) => problem.operator === "+");
+    const subtractions = problems.filter((problem) => problem.operator === "-");
+    expect(additions.length / problems.length).toBeGreaterThan(0.4);
+    expect(additions.length / problems.length).toBeLessThan(0.6);
+    for (const problem of subtractions) {
+      expect(problem.operands.every((value) => value >= 1 && value <= 10)).toBe(true);
+      expect(problem.answer).toBeGreaterThanOrEqual(0);
+      expect(problem.answer).toBe(problem.operands[0] - problem.operands[1]);
+    }
+    expect(subtractions.some((problem) => problem.answer === 0)).toBe(true);
+    for (const problem of additions) {
+      expect(problem.operands.every((value) => value >= 0 && value <= 10)).toBe(true);
+      expect(problem.answer).toBeLessThanOrEqual(20);
+    }
+    const withZero = additions.filter((problem) => problem.operands.includes(0)).length / additions.length;
+    expect(withZero).toBeGreaterThanOrEqual(0.1);
+    expect(withZero).toBeLessThanOrEqual(0.15);
     expect(problems.some((problem) => problem.answer < 0)).toBe(false);
   });
 
@@ -334,7 +360,9 @@ describe("problem generator", () => {
   it("offers every button the level might need", () => {
     expect(answerChoices(1)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(answerChoices(2).at(-1)).toBe(20);
+    expect(answerChoices(3).at(-1)).toBe(20);
     expect(answerChoices(4).at(-1)).toBe(30);
+    expect(answerChoices(5).at(-1)).toBe(20);
     expect(answerChoices(5)[0]).toBe(0);
   });
 });
