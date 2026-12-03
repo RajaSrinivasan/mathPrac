@@ -1,1 +1,51 @@
-# mathPrac
+# MathPrac
+
+Arithmetic practice for children aged 3 and 4. The layout is for an iPad, in portrait and landscape: large plates of fruit, large numerals, and large buttons. A laptop is for trying the app and for a parent to set the name, age, and starting level. A phone still runs it.
+
+The iPad says, and shows, “Hello there. What is your name?”
+
+Play it at [rajasrinivasan.github.io/mathPrac](https://rajasrinivasan.github.io/mathPrac/) after the Pages workflow has run. In the repository settings, **Pages → Build and deployment → Source must be GitHub Actions**, not “Deploy from a branch”.
+
+## Start
+
+A big microphone records the child with `MediaRecorder` and stores that clip in IndexedDB. If the browser can turn speech into text, the name is filled in as well. The grown-up card is always there: type a name, enter an age (2–8, the app is aimed at 3 and 4), and choose a level from 1 to 5. The profile is kept in `localStorage`.
+
+Saying the name needs a microphone. Typing it does not. Speech-to-text is hidden when the browser does not offer it, which includes some iOS Home Screen installs.
+
+## Practice
+
+Every question is read with `speechSynthesis`. The speaker button says it again. The child can answer out loud (“three” or “3”) when speech recognition exists. Big number buttons are always on the screen, so a missing recognizer does not block play.
+
+A wrong answer stays put. The app says something gentle and the child tries the same question again. Stars and confetti mark correct answers. On a fuller cheer the app plays the child’s own name recording and, when the name is known as text, speaks that name too.
+
+Three correct answers in a row at the current level brings up a large star button. That moves up one level. It does not happen by itself.
+
+## Levels
+
+| Level | What it asks |
+| --- | --- |
+| 1 | Addition and subtraction. Both numbers are 1–5. The result is at least 1. |
+| 2 | Addition only. Both numbers are 1–10, so the sum is at most 20. |
+| 3 | Subtraction. Both numbers are 1–10. The result is at least 1. |
+| 4 | Three numbers added, each from 0 to 10. Zero shows up as something you can add. |
+| 5 | Subtraction of numbers 1–10. The result can be 0 and is never negative. |
+
+Some questions are numerals. Some are plates of fruit and vegetables. A subtraction picture shows the pieces that go away crossed out and sliding off the plate.
+
+## Layout
+
+The installed app uses `viewport-fit=cover`, safe-area insets, and `100dvh` / `100svh`, so the status bar and the home indicator do not cover the buttons. Portrait keeps the question above the buttons. Landscape puts the question on the left and the buttons on the right. On a wide laptop the start screen is the greeting beside the grown-up card.
+
+## Develop
+
+```bash
+npm install
+npm test
+npm run dev
+```
+
+The dev server uses base path `/mathPrac/`, so open `http://localhost:5173/mathPrac/`. `npm run build` typechecks and writes `dist/`. `npm test` checks each level’s rules, the spoken questions, and parsing of number words.
+
+`?sample=numbers`, `?sample=pictures`, and `?sample=takeaway` open a fixed level 1 question, which is handy for screenshots.
+
+GitHub Actions runs the tests and the build on pull requests. Pushes to `main` also deploy with `actions/upload-pages-artifact` and `actions/deploy-pages`. The service worker uses `skipWaiting` and `clientsClaim`, a versioned cache (`mathprac-v1`), and checks for an update when the app comes back to the foreground.
