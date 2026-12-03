@@ -13,10 +13,17 @@ export interface Profile {
   name: string;
   age: number;
   level: Level;
+  /** Parent option: a number box for levels 3–5. Off unless saved as true. */
+  keyboardAnswers: boolean;
 }
 
 export function defaultProfile(): Profile {
-  return { name: "", age: 4, level: 1 };
+  return { name: "", age: 4, level: 1, keyboardAnswers: false };
+}
+
+/** The typed answer box is only for levels 3–5, and only when a parent turned it on. */
+export function showKeyboardAnswer(enabled: boolean, level: Level): boolean {
+  return enabled && level >= 3;
 }
 
 function isLevel(value: unknown): value is Level {
@@ -34,7 +41,7 @@ export function parseProfile(raw: string | null | undefined): Profile {
         ? Math.round(data.age)
         : fallback.age;
     const level = isLevel(data.level) ? data.level : fallback.level;
-    return { name, age, level };
+    return { name, age, level, keyboardAnswers: data.keyboardAnswers === true };
   } catch {
     return fallback;
   }
