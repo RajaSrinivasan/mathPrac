@@ -17,6 +17,16 @@ import { cleanupSpokenName, spokenName } from "./names";
 import { allowInkPointer, INK_IDLE_MS, readStrokes, type StrokePoint } from "./ink";
 import { loadProfile, saveProfile, showPencilAnswer, type Profile } from "./profile";
 import {
+  APP_VERSION,
+  UPDATE_CHECKING,
+  UPDATE_DONE,
+  UPDATE_LATEST,
+  appCacheNames,
+  freshUrl,
+  publishedVersion,
+  updateDecision,
+} from "./update";
+import {
   LEVEL_5_SOLVED,
   answerChoices,
   courseFinished,
@@ -48,11 +58,40 @@ import {
   type ListenSession,
 } from "./voice";
 
+let swRegistration: ServiceWorkerRegistration | undefined;
+let updateNote = "";
+let updateBusy = false;
+
+function showUpdateBanner(visible: boolean): void {
+  const banner = document.querySelector<HTMLButtonElement>("#update-banner");
+  if (!banner) return;
+  banner.hidden = !visible;
+}
+
+function noteWaitingWorker(registration: ServiceWorkerRegistration): void {
+  const flag = () => {
+    if (registration.waiting && navigator.serviceWorker.controller) showUpdateBanner(true);
+  };
+  flag();
+  registration.addEventListener("updatefound", () => {
+    const worker = registration.installing;
+    if (!worker) return;
+    worker.addEventListener("statechange", () => {
+      if (worker.state === "installed" && navigator.serviceWorker.controller) showUpdateBanner(true);
+    });
+  });
+}
+
 if (import.meta.env.PROD) {
   registerSW({
     immediate: true,
+    onNeedRefresh() {
+      showUpdateBanner(true);
+    },
     onRegisteredSW(_url, registration) {
+      swRegistration = registration;
       if (!registration) return;
+      noteWaitingWorker(registration);
       const refresh = () => {
         registration.update().catch(() => {});
       };
@@ -272,6 +311,9 @@ function renderStart(): string {
           <span>Write answers with Pencil (levels 3–5)</span>
         </label>
         ${canResume ? `<button type="submit" class="new-game">New game</button>` : ""}
+        <button type="button" class="update-app" data-act="update-app">Update app</button>
+        <p class="app-version">${APP_VERSION}</p>
+        <p id="update-status" class="update-status" aria-live="polite">${esc(updateNote)}</p>
         ${note}
       </form>
     </div>`;
@@ -676,6 +718,61 @@ app.addEventListener("submit", (event) => {
   startPractice();
 });
 
+function renderUpdateNote(): void {
+  const status = document.querySelector("#update-status");
+  if (status) status.textContent = updateNote;
+}
+
+async function publishedBuild(): Promise<string | null> {
+  try {
+    const url = new URL(`${import.meta.env.BASE_URL}sw.js`, location.href);
+    url.searchParams.set("fresh", String(Date.now()));
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) return null;
+    return publishedVersion(await response.text());
+  } catch {
+    return null;
+  }
+}
+
+async function deleteAppCaches(): Promise<void> {
+  if (typeof caches === "undefined") return;
+  const keys = await caches.keys();
+  await Promise.all(appCacheNames(keys).map((key) => caches.delete(key)));
+}
+
+async function checkForUpdate(): Promise<void> {
+  if (updateBusy) return;
+  updateBusy = true;
+  updateNote = UPDATE_CHECKING;
+  renderUpdateNote();
+  try {
+    const registration =
+      swRegistration ??
+      ("serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined);
+    if (registration) swRegistration = registration;
+    await registration?.update().catch(() => undefined);
+    const workerWaiting = Boolean(registration?.waiting || (registration?.installing && navigator.serviceWorker.controller));
+    const decision = updateDecision(await publishedBuild(), workerWaiting);
+    if (decision === "latest") {
+      updateNote = UPDATE_LATEST;
+      renderUpdateNote();
+      return;
+    }
+    updateNote = UPDATE_DONE;
+    renderUpdateNote();
+    showUpdateBanner(false);
+    await deleteAppCaches();
+    const waiting = registration?.waiting ?? registration?.installing ?? null;
+    waiting?.postMessage({ type: "SKIP_WAITING" });
+    await registration?.unregister().catch(() => undefined);
+    await delay(600);
+    location.replace(freshUrl(location.href, Date.now()));
+  } finally {
+    updateBusy = false;
+  }
+}
+
 function clearInk(): void {
   inkGeneration += 1;
   window.clearTimeout(inkTimer);
@@ -914,6 +1011,8 @@ app.addEventListener("click", (event) => {
     if (canvas) paintInk(canvas);
   } else if (act === "ink-check") {
     void checkInk();
+  } else if (act === "update-app") {
+    void checkForUpdate();
   } else if (act === "again") {
     playAgain();
   }
@@ -962,7 +1061,15 @@ window.addEventListener("keydown", (event) => {
   }
 });
 
+function stripFreshParam(): void {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("fresh")) return;
+  url.searchParams.delete("fresh");
+  history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+}
+
 function boot(): void {
+  stripFreshParam();
   const sample = new URLSearchParams(location.search).get("sample");
   if (sample === "numbers" || sample === "pictures") {
     problem = sampleProblem(sample);
@@ -1004,6 +1111,10 @@ function watchViewport(): void {
   viewport.addEventListener("scroll", apply);
   apply();
 }
+
+document.querySelector("#update-banner")?.addEventListener("click", () => {
+  void checkForUpdate();
+});
 
 watchViewport();
 watchVoices(() => refreshVoiceSelect());
