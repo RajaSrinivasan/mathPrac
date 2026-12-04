@@ -8,13 +8,13 @@ Play it at [rajasrinivasan.github.io/mathPrac](https://rajasrinivasan.github.io/
 
 ## Start
 
-A big microphone records the child with `MediaRecorder` and stores that clip in IndexedDB. If the browser can turn speech into text, the name is filled in as well. The grown-up card is always there: type a name, enter an age (2–8, the app is aimed at 3 and 4), choose a level from 1 to 5, and pick an English voice. A parent can also turn on a keyboard answer box for levels 3–5. The house button opens those settings during a game and Back returns to the same question. Premium or Enhanced voices such as Ava or Zoe are preferred when the iPad has them. The profile is kept in `localStorage`.
+A big microphone records the child with `MediaRecorder` and stores that clip in IndexedDB. If the browser can turn speech into text, the name is filled in as well. The grown-up card is always there: type a name, enter an age (2–8, the app is aimed at 3 and 4), choose a level from 1 to 5, and pick an English voice. A parent can also turn on “Write answers with Pencil (levels 3–5)”. The house button opens those settings during a game and Back returns to the same question. Premium or Enhanced voices such as Ava or Zoe are preferred when the iPad has them. The profile is kept in `localStorage`.
 
 Saying the name needs a microphone. Typing it does not. Speech-to-text is hidden when the browser does not offer it, which includes some iOS Home Screen installs.
 
 ## Practice
 
-Every question is read with `speechSynthesis`. The speaker button says it again. The child can answer out loud (“three” or “3”) when speech recognition exists. Big number buttons are always on the screen, so a missing recognizer does not block play.
+Every question is read with `speechSynthesis`. The speaker button says it again. The child can answer out loud (“three” or “3”) when speech recognition exists. Big number buttons are on the screen, so a missing recognizer does not block play. When a parent turns on Pencil answers, levels 3–5 replace those buttons with a handwriting pad. The pad takes Apple Pencil or a finger, ignores a palm while the pencil is down, and never opens the on-screen keyboard. Digits are read on the device. A clear mark is shown as “I see 7” and then judged. An unclear mark asks the child to write it again and is not counted wrong. The microphone still works beside the pad.
 
 A wrong answer stays put. The app says something gentle and the child tries the same question again. Stars, confetti, and a short spoken cheer mark correct answers. The recording of the child’s name waits until they finish a level.
 
@@ -48,4 +48,4 @@ The dev server uses base path `/mathPrac/`, so open `http://localhost:5173/mathP
 
 `?sample=numbers`, `?sample=pictures`, and `?sample=takeaway` open a fixed level 1 question, which is handy for screenshots.
 
-GitHub Actions runs the tests and the build on pull requests. Pushes to `main` also deploy with `actions/upload-pages-artifact` and `actions/deploy-pages`. The service worker uses `skipWaiting` and `clientsClaim`, a versioned cache (`mathprac-v6`), and checks for an update when the app comes back to the foreground.
+GitHub Actions runs the tests and the build on pull requests. Pushes to `main` also deploy with `actions/upload-pages-artifact` and `actions/deploy-pages`. The service worker uses `skipWaiting` and `clientsClaim`, a versioned cache (`mathprac-v7`), and checks for an update when the app comes back to the foreground.
