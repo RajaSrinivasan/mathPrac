@@ -8,7 +8,7 @@ import {
   levelCompletePhrase,
 } from "../src/copy";
 import { courseFinished, LEVEL_5_SOLVED } from "../src/problems";
-import { PROFILE_KEY, defaultProfile, parseProfile, showKeyboardAnswer, staleStorageKeys } from "../src/profile";
+import { PROFILE_KEY, defaultProfile, parseProfile, showPencilAnswer, staleStorageKeys } from "../src/profile";
 import { VOICE_STORAGE_KEY } from "../src/voices";
 
 describe("profile", () => {
@@ -65,13 +65,13 @@ describe("spoken copy", () => {
     expect(courseFinished(4, 20)).toBe(false);
   });
 
-  it("shows the keyboard box only for levels 3 to 5 when a parent enabled it", () => {
-    expect(showKeyboardAnswer(false, 5)).toBe(false);
-    expect(showKeyboardAnswer(true, 1)).toBe(false);
-    expect(showKeyboardAnswer(true, 2)).toBe(false);
-    expect(showKeyboardAnswer(true, 3)).toBe(true);
-    expect(showKeyboardAnswer(true, 4)).toBe(true);
-    expect(showKeyboardAnswer(true, 5)).toBe(true);
+  it("shows the pencil pad only for levels 3 to 5 when a parent enabled it", () => {
+    expect(showPencilAnswer(false, 5)).toBe(false);
+    expect(showPencilAnswer(true, 1)).toBe(false);
+    expect(showPencilAnswer(true, 2)).toBe(false);
+    expect(showPencilAnswer(true, 3)).toBe(true);
+    expect(showPencilAnswer(true, 4)).toBe(true);
+    expect(showPencilAnswer(true, 5)).toBe(true);
     expect(defaultProfile().keyboardAnswers).toBe(false);
   });
 

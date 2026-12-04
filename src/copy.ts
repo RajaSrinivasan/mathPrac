@@ -2,6 +2,9 @@ export const GREETING = "Hello there. What is your name?";
 
 export const GENTLE = ["Hmm, let's try again!", "Almost! Let's look again.", "Good try! Have another go."] as const;
 
+/** Said when a pencil mark is too unclear to judge. It is not a wrong answer. */
+export const INK_RETRY = "Let's write it again.";
+
 export const PRAISE = ["Yay! You got it!", "Wow, super job!", "That's right!", "Nice counting!"] as const;
 
 /** Quiet moment after ordinary praise, before the next question is read. */

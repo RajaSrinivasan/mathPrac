@@ -2,6 +2,7 @@ import "./style.css";
 import { registerSW } from "virtual:pwa-register";
 import {
   GREETING,
+  INK_RETRY,
   LEVEL_END_PAUSE_MS,
   PRAISE_PAUSE_MS,
   finishLead,
@@ -13,7 +14,8 @@ import {
 import { foodById } from "./foods";
 import { houseIcon, micIcon, playIcon, speakerIcon, starIcon, stopIcon, upIcon } from "./icons";
 import { cleanupSpokenName, spokenName } from "./names";
-import { loadProfile, saveProfile, showKeyboardAnswer, type Profile } from "./profile";
+import { allowInkPointer, INK_IDLE_MS, readStrokes, type StrokePoint } from "./ink";
+import { loadProfile, saveProfile, showPencilAnswer, type Profile } from "./profile";
 import {
   LEVEL_5_SOLVED,
   answerChoices,
@@ -103,6 +105,13 @@ let feedbackToken = 0;
 let typedBuffer = "";
 let typeTimer = 0;
 let answerStop: (() => void) | null = null;
+let inkStrokes: { type: string; points: StrokePoint[] }[] = [];
+let inkLive = new Map<number, { type: string; points: StrokePoint[] }>();
+let inkPens = new Set<number>();
+let inkTimer = 0;
+let inkGeneration = 0;
+let inkBusy = false;
+let inkObserver: ResizeObserver | null = null;
 
 function esc(value: string): string {
   return value
@@ -174,18 +183,8 @@ function refreshVoiceSelect(): void {
   if (keep) select.value = keep;
 }
 
-function focusAnswerBox(): void {
-  if (!problem || screen !== "practice") return;
-  if (!showKeyboardAnswer(profile.keyboardAnswers, problem.level)) return;
-  document.querySelector<HTMLInputElement>("#answer-box")?.focus({ preventScroll: true });
-}
-
 function sayQuestion(current: Problem): Promise<SpeakStatus> {
-  document.querySelector<HTMLInputElement>("#answer-box")?.blur();
-  return speakPhrases(questionPhrases(current), "question").then((status) => {
-    if (problem === current && screen === "practice" && feedback !== "wrong") focusAnswerBox();
-    return status;
-  });
+  return speakPhrases(questionPhrases(current), "question");
 }
 
 function render(): void {
@@ -194,6 +193,7 @@ function render(): void {
   if (screen === "start") app.innerHTML = renderStart();
   else if (screen === "finish") app.innerHTML = renderFinish();
   else app.innerHTML = renderPractice();
+  bindInkPad();
 }
 
 function renderFinish(): string {
@@ -268,8 +268,8 @@ function renderStart(): string {
           <p class="parent-note">For the most natural voice on iPad: Settings &gt; Accessibility &gt; Spoken Content &gt; Voices &gt; English, download an Enhanced or Premium voice (e.g. Ava or Zoe), then pick it here.</p>
         </div>
         <label class="switch">
-          <input id="keyboard-answers" type="checkbox" ${profile.keyboardAnswers ? "checked" : ""} />
-          <span>Keyboard answer box (levels 3–5)</span>
+          <input id="pencil-answers" type="checkbox" ${profile.keyboardAnswers ? "checked" : ""} />
+          <span>Write answers with Pencil (levels 3–5)</span>
         </label>
         ${canResume ? `<button type="submit" class="new-game">New game</button>` : ""}
         ${note}
@@ -293,8 +293,8 @@ function renderPractice(): string {
   const up = levelUpOffer
     ? `<button type="button" class="level-up" data-act="level-up" aria-label="Next level">${starIcon}${upIcon}</button>`
     : "";
-  const useKeyboard = showKeyboardAnswer(profile.keyboardAnswers, problem.level);
-  const buttons = useKeyboard
+  const usePencil = showPencilAnswer(profile.keyboardAnswers, problem.level);
+  const buttons = usePencil
     ? ""
     : choices
         .map(
@@ -302,11 +302,17 @@ function renderPractice(): string {
             `<button type="button" class="num-btn tone-${value % 10}" data-act="answer" data-value="${value}" aria-label="${value}">${value}</button>`,
         )
         .join("");
-  const typed = useKeyboard
-    ? `<form class="typed" id="typed-answer">
-        <input id="answer-box" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Type the answer" />
-        <button type="submit" class="check" aria-label="Check">Check</button>
-      </form>`
+  const written = usePencil
+    ? `<div class="ink-pad">
+        <div class="ink-stage">
+          <canvas id="ink-canvas" aria-label="Write the answer"></canvas>
+          <p id="ink-seen" class="ink-seen" hidden></p>
+        </div>
+        <div class="ink-actions">
+          <button type="button" class="eraser" data-act="ink-clear" aria-label="Clear">Clear</button>
+          <button type="button" class="check" data-act="ink-check" aria-label="Check">Check</button>
+        </div>
+      </div>`
     : "";
   return `
     <header class="top">
@@ -330,9 +336,9 @@ function renderPractice(): string {
       </div>
       <div class="dock">
         ${up}
-        ${typed}
-        ${useKeyboard ? "" : `<div class="pad ${padClass}" role="group" aria-label="Answer">${buttons}${mic}</div>`}
-        ${useKeyboard && mic ? `<div class="typed-mic">${mic}</div>` : ""}
+        ${written}
+        ${usePencil ? "" : `<div class="pad ${padClass}" role="group" aria-label="Answer">${buttons}${mic}</div>`}
+        ${usePencil && mic ? `<div class="ink-mic">${mic}</div>` : ""}
       </div>
     </div>`;
 }
@@ -451,6 +457,7 @@ function startPractice(): void {
   feedback = "none";
   locked = false;
   typedBuffer = "";
+  clearInk();
   canResume = false;
   screen = "practice";
   deal = initialDeal();
@@ -469,6 +476,7 @@ function goHome(): void {
   feedback = "none";
   canResume = screen === "practice" && problem !== null;
   typedBuffer = "";
+  window.clearTimeout(inkTimer);
   screen = "start";
   silence();
   render();
@@ -503,6 +511,7 @@ async function goUp(): Promise<void> {
 async function submitAnswer(value: number): Promise<void> {
   unlockAudio();
   if (locked || !problem || screen !== "practice" || !Number.isInteger(value)) return;
+  clearInk();
   listening = false;
   answerStop?.();
   answerStop = null;
@@ -525,7 +534,6 @@ async function submitAnswer(value: number): Promise<void> {
     if (feedback === "wrong") {
       feedback = "none";
       render();
-      focusAnswerBox();
     }
     return;
   }
@@ -662,31 +670,185 @@ app.addEventListener("pointerdown", () => {
 
 app.addEventListener("submit", (event) => {
   event.preventDefault();
-  const form = event.target;
-  if (form instanceof HTMLFormElement && form.id === "typed-answer") {
-    submitTypedBox();
-    return;
-  }
   if (screen !== "start") return;
   const submitter = event.submitter;
   if (canResume && !(submitter instanceof HTMLButtonElement && submitter.classList.contains("new-game"))) return;
   startPractice();
 });
 
-function submitTypedBox(): void {
-  const box = document.querySelector<HTMLInputElement>("#answer-box");
-  if (!box) return;
-  const digits = box.value.replace(/\D/g, "");
-  box.value = "";
-  if (!digits) return;
-  void submitAnswer(Number(digits));
+function clearInk(): void {
+  inkGeneration += 1;
+  window.clearTimeout(inkTimer);
+  inkStrokes = [];
+  inkLive.clear();
+  inkPens.clear();
+}
+
+function inkPoint(canvas: HTMLCanvasElement, event: PointerEvent): StrokePoint {
+  const rect = canvas.getBoundingClientRect();
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
+function inkRadius(canvas: HTMLCanvasElement): number {
+  const height = canvas.getBoundingClientRect().height || 160;
+  return Math.max(8, height * 0.055);
+}
+
+function paintInk(canvas: HTMLCanvasElement): void {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 2 || rect.height < 2) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.max(1, Math.round(rect.width * dpr));
+  const height = Math.max(1, Math.round(rect.height * dpr));
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#241c16";
+  ctx.fillStyle = "#241c16";
+  const radius = inkRadius(canvas);
+  ctx.lineWidth = radius * 2;
+  const all = [...inkStrokes.map((stroke) => stroke.points), ...[...inkLive.values()].map((stroke) => stroke.points)];
+  for (const stroke of all) {
+    if (stroke.length === 0) continue;
+    if (stroke.length === 1) {
+      ctx.beginPath();
+      ctx.arc(stroke[0].x, stroke[0].y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    ctx.beginPath();
+    ctx.moveTo(stroke[0].x, stroke[0].y);
+    for (let index = 1; index < stroke.length; index++) ctx.lineTo(stroke[index].x, stroke[index].y);
+    ctx.stroke();
+  }
+}
+
+function dropPalmStrokes(): void {
+  for (const [id, stroke] of inkLive) {
+    if (stroke.type === "touch") inkLive.delete(id);
+  }
+  inkStrokes = inkStrokes.filter((stroke) => stroke.type !== "touch");
+}
+
+function scheduleInkCheck(): void {
+  window.clearTimeout(inkTimer);
+  const generation = inkGeneration;
+  if (inkStrokes.length === 0 || inkLive.size > 0) return;
+  inkTimer = window.setTimeout(() => {
+    if (generation !== inkGeneration) return;
+    void checkInk();
+  }, INK_IDLE_MS);
+}
+
+function onInkDown(event: PointerEvent): void {
+  const canvas = event.currentTarget;
+  if (!(canvas instanceof HTMLCanvasElement)) return;
+  if (!allowInkPointer(event.pointerType, inkPens.size > 0)) return;
+  if (event.pointerType === "pen") {
+    inkPens.add(event.pointerId);
+    dropPalmStrokes();
+  }
+  event.preventDefault();
+  inkGeneration += 1;
+  window.clearTimeout(inkTimer);
+  canvas.setPointerCapture(event.pointerId);
+  inkLive.set(event.pointerId, { type: event.pointerType, points: [inkPoint(canvas, event)] });
+  paintInk(canvas);
+}
+
+function onInkMove(event: PointerEvent): void {
+  const stroke = inkLive.get(event.pointerId);
+  const canvas = event.currentTarget;
+  if (!stroke || !(canvas instanceof HTMLCanvasElement)) return;
+  event.preventDefault();
+  const point = inkPoint(canvas, event);
+  const last = stroke.points[stroke.points.length - 1];
+  if (Math.hypot(point.x - last.x, point.y - last.y) < 0.8) return;
+  stroke.points.push(point);
+  paintInk(canvas);
+}
+
+function onInkUp(event: PointerEvent): void {
+  const canvas = event.currentTarget;
+  const stroke = inkLive.get(event.pointerId);
+  inkPens.delete(event.pointerId);
+  inkLive.delete(event.pointerId);
+  if (stroke && stroke.points.length > 0) inkStrokes.push(stroke);
+  if (canvas instanceof HTMLCanvasElement) paintInk(canvas);
+  if (inkLive.size === 0) scheduleInkCheck();
+}
+
+function bindInkPad(): void {
+  inkObserver?.disconnect();
+  inkObserver = null;
+  const canvas = document.querySelector<HTMLCanvasElement>("#ink-canvas");
+  if (!canvas) return;
+  const paint = () => paintInk(canvas);
+  paint();
+  if (typeof ResizeObserver !== "undefined") {
+    inkObserver = new ResizeObserver(paint);
+    inkObserver.observe(canvas);
+  }
+  canvas.addEventListener("pointerdown", onInkDown);
+  canvas.addEventListener("pointermove", onInkMove);
+  canvas.addEventListener("pointerup", onInkUp);
+  canvas.addEventListener("pointercancel", onInkUp);
+}
+
+async function checkInk(): Promise<void> {
+  if (inkBusy || locked || screen !== "practice" || !problem || inkLive.size > 0) return;
+  const canvas = document.querySelector<HTMLCanvasElement>("#ink-canvas");
+  if (!canvas || inkStrokes.length === 0) return;
+  inkBusy = true;
+  const generation = inkGeneration;
+  const rect = canvas.getBoundingClientRect();
+  const reading = readStrokes(
+    inkStrokes.map((stroke) => stroke.points),
+    Math.max(1, Math.round(rect.width)),
+    Math.max(1, Math.round(rect.height)),
+    inkRadius(canvas),
+  );
+  try {
+    if (!reading.ok) {
+      clearInk();
+      paintInk(canvas);
+      await speak(INK_RETRY, "gentle");
+      return;
+    }
+    const seen = document.querySelector<HTMLElement>("#ink-seen");
+    if (seen) {
+      seen.hidden = false;
+      seen.textContent = `I see ${reading.value}`;
+    }
+    showTyped(String(reading.value));
+    announce(`I see ${reading.value}`);
+    const status = await speak(`I see ${reading.value}`, "question");
+    if (generation !== inkGeneration || screen !== "practice") {
+      const overlay = document.querySelector<HTMLElement>("#ink-seen");
+      if (overlay) overlay.hidden = true;
+      return;
+    }
+    if (status !== "ok") await delay(700);
+    if (generation !== inkGeneration || screen !== "practice") return;
+    await submitAnswer(reading.value);
+  } finally {
+    inkBusy = false;
+    if (screen === "practice" && inkStrokes.length > 0 && inkLive.size === 0 && !locked) scheduleInkCheck();
+  }
 }
 
 app.addEventListener("change", (event) => {
   const target = event.target;
   if (target instanceof HTMLSelectElement && target.id === "voice-pick" && target.value) {
     saveVoiceUri(target.value);
-  } else if (target instanceof HTMLInputElement && target.id === "keyboard-answers") {
+  } else if (target instanceof HTMLInputElement && target.id === "pencil-answers") {
     profile = { ...profile, keyboardAnswers: target.checked };
     saveProfile(profile);
   }
@@ -695,11 +857,6 @@ app.addEventListener("change", (event) => {
 app.addEventListener("input", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
-  if (target.id === "answer-box") {
-    const clean = target.value.replace(/\D/g, "").slice(0, 2);
-    if (clean !== target.value) target.value = clean;
-    return;
-  }
   if (target.id === "child-name") {
     profile = { ...profile, name: target.value.slice(0, 40) };
     saveProfile(profile);
@@ -751,8 +908,12 @@ app.addEventListener("click", (event) => {
     goHome();
   } else if (act === "resume") {
     resumePractice();
-  } else if (act === "check") {
-    submitTypedBox();
+  } else if (act === "ink-clear") {
+    clearInk();
+    const canvas = document.querySelector<HTMLCanvasElement>("#ink-canvas");
+    if (canvas) paintInk(canvas);
+  } else if (act === "ink-check") {
+    void checkInk();
   } else if (act === "again") {
     playAgain();
   }
@@ -772,8 +933,12 @@ function playAgain(): void {
 window.addEventListener("keydown", (event) => {
   if (screen !== "practice" || locked) return;
   const target = event.target;
-  if (target instanceof HTMLInputElement && target.id === "answer-box") return;
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+  if (event.key === "Enter" && problem && showPencilAnswer(profile.keyboardAnswers, problem.level) && inkStrokes.length > 0) {
+    event.preventDefault();
+    void checkInk();
+    return;
+  }
   if (/^\d$/.test(event.key)) {
     typedBuffer = (typedBuffer + event.key).slice(0, 2);
     showTyped(typedBuffer);

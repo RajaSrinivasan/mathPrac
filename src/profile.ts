@@ -13,7 +13,10 @@ export interface Profile {
   name: string;
   age: number;
   level: Level;
-  /** Parent option: a number box for levels 3–5. Off unless saved as true. */
+  /**
+   * Parent option: write answers with Pencil on levels 3–5.
+   * The stored name stays keyboardAnswers so a setting saved by the earlier toggle still applies.
+   */
   keyboardAnswers: boolean;
 }
 
@@ -21,8 +24,8 @@ export function defaultProfile(): Profile {
   return { name: "", age: 4, level: 1, keyboardAnswers: false };
 }
 
-/** The typed answer box is only for levels 3–5, and only when a parent turned it on. */
-export function showKeyboardAnswer(enabled: boolean, level: Level): boolean {
+/** The handwriting pad is only for levels 3–5, and only when a parent turned it on. */
+export function showPencilAnswer(enabled: boolean, level: Level): boolean {
   return enabled && level >= 3;
 }
 
