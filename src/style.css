@@ -257,13 +257,38 @@ h1 {
   font-weight: 750;
 }
 .switch input { width: 1.25rem; height: 1.25rem; accent-color: var(--coral); }
-.new-game {
+.new-game, .update-app {
   min-height: 48px;
   border-radius: 16px;
   border: 2px solid var(--line);
   background: white;
   font-weight: 750;
 }
+.app-version, .update-status {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+.update-status { min-height: 1.1em; color: var(--ink); }
+.update-banner {
+  position: fixed;
+  z-index: 30;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  border: none;
+  border-radius: 999px;
+  background: var(--ink);
+  color: white;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 750;
+  padding: 8px 14px;
+  box-shadow: var(--shadow);
+}
+.update-banner[hidden] { display: none; }
 .ink-pad {
   flex: 1;
   min-height: 220px;

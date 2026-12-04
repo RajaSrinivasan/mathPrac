@@ -48,4 +48,4 @@ The dev server uses base path `/mathPrac/`, so open `http://localhost:5173/mathP
 
 `?sample=numbers`, `?sample=pictures`, and `?sample=takeaway` open a fixed level 1 question, which is handy for screenshots.
 
-GitHub Actions runs the tests and the build on pull requests. Pushes to `main` also deploy with `actions/upload-pages-artifact` and `actions/deploy-pages`. The service worker uses `skipWaiting` and `clientsClaim`, a versioned cache (`mathprac-v7`), and checks for an update when the app comes back to the foreground.
+GitHub Actions runs the tests and the build on pull requests. Pushes to `main` also deploy with `actions/upload-pages-artifact` and `actions/deploy-pages`. The service worker uses `skipWaiting` and `clientsClaim`, a versioned cache (`mathprac-v8`), and checks for an update when the app comes back to the foreground. The grown-up card has an Update app button that checks for a new build and, when there is one, clears only this app’s Cache Storage before reloading. Saved names, stars, the voice, and the Pencil switch stay in `localStorage` and IndexedDB.
